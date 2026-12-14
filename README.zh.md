@@ -5,16 +5,16 @@
 OpenCode TUI 状态栏插件，在输入框底部显示当前会话树的 Token 用量：
 
 ```text
-↑16k ↓3.6k ch 138k 90.0% 59tps
+↑16k ↓3.6k ↺138k 90.0% ↯59
 ```
 
 - `↑` 非缓存输入 Token：`Σ tokens.input`
 - `↓` 输出 Token：`Σ tokens.output`（不含 reasoning）
-- `ch` 缓存读取 Token：`Σ tokens.cache.read`
+- `↺` 缓存读取 Token：`Σ tokens.cache.read`
 - `90.0%` 缓存命中率：`read / (input + read + write)`，保留 1 位小数
-- `59tps` 全会话加权生成速度：`Σ(output + reasoning) / Σ生成时长`
+- `↯` 全会话加权生成速度：`Σ(output + reasoning) / Σ生成时长`
 
-命中率颜色：≥70% 绿色、40–69% 黄色、<40% 红色。会话树没有 Token 数据时自动隐藏。
+图标使用主题主文字色（白），数字保持 muted 灰色。会话树没有 Token 数据时自动隐藏。
 
 ## 统计口径
 
@@ -69,7 +69,7 @@ oc-token-stat/
 
 ## 说明
 
-- 显示格式：单行纯文字，命中率保留 1 位小数，速度 <100 保留 1 位小数、≥100 取整；实时估算不加 `~`。
+- 显示格式：单行，图标为白色、数字为 muted 灰色，命中率保留 1 位小数，速度 <100 保留 1 位小数、≥100 取整；实时估算不加 `~`。
 - 不显示：上下文窗口、steps、total、reasoning、cache.write、预估费用、TTFT、运行时长。
 - `core/performance.js` 与 `services/performance-monitor.js` 来自 MIT 许可的上游插件，见 [LICENSE-UPSTREAM](LICENSE-UPSTREAM)。
 - 插件挂载点为 `prompt.footer.status`。

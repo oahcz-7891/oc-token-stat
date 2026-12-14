@@ -18,7 +18,7 @@ function compact(value: number) {
 }
 
 function formatSpeed(value: number) {
-  return `${value >= 100 ? Math.round(value) : withSuffix(value, "")}tps`
+  return value >= 100 ? `${Math.round(value)}` : withSuffix(value, "")
 }
 
 function TokenStatus(props: {
@@ -59,20 +59,26 @@ function TokenStatus(props: {
     }
   })
 
-  const rateColor = (rate: number) =>
-    rate >= 70
-      ? context.theme.text.feedback.success.base
-      : rate >= 40
-        ? context.theme.text.feedback.warning.base
-        : context.theme.text.feedback.error.base
+  const icon = context.theme.text.base ?? context.theme.text.muted
 
   return (
     <Show when={usage()}>
       {(value) => (
         <text wrapMode="none" flexShrink={0} fg={context.theme.text.muted}>
-          {`↑${compact(value().input)} ↓${compact(value().output)} ch ${compact(value().read)} `}
-          <span style={{ fg: rateColor(value().rate) }}>{value().rate.toFixed(1)}%</span>
-          {value().speed === undefined ? "" : ` ${formatSpeed(value().speed)}`}
+          <span style={{ fg: icon }}>↑</span>
+          {compact(value().input)}{" "}
+          <span style={{ fg: icon }}>↓</span>
+          {compact(value().output)}{" "}
+          <span style={{ fg: icon }}>↺</span>
+          {compact(value().read)}{" "}
+          {`${value().rate.toFixed(1)}%`}
+          {value().speed === undefined ? "" : (
+            <>
+              {" "}
+              <span style={{ fg: icon }}>↯</span>
+              {formatSpeed(value().speed!)}
+            </>
+          )}
         </text>
       )}
     </Show>

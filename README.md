@@ -3,18 +3,18 @@
 OpenCode TUI plugin that shows the current session tree's token usage in the prompt footer:
 
 ```text
-↑16k ↓3.6k ch 138k 90.0% 59tps
+↑16k ↓3.6k ↺138k 90.0% ↯59
 ```
 
 | Field | Meaning |
 | --- | --- |
 | `↑` | Non-cached input tokens: `Σ tokens.input` |
 | `↓` | Output tokens: `Σ tokens.output` (reasoning not included) |
-| `ch` | Cache read tokens: `Σ tokens.cache.read` |
+| `↺` | Cache read tokens: `Σ tokens.cache.read` |
 | `%` | Cache rate: `read / (input + read + write)`, one decimal |
-| `tps` | Session-wide throughput: `Σ(output + reasoning) / Σ generation time` |
+| `↯` | Session-wide throughput: `Σ(output + reasoning) / Σ generation time` |
 
-Rate colors: ≥70% green, 40–69% yellow, <40% red. The line hides itself when the session tree has no token data.
+Icons use the theme's primary text color; numbers stay muted gray. The line hides itself when the session tree has no token data.
 
 ## Install
 
@@ -50,7 +50,7 @@ Data is read from the server rather than from the aggregated `SessionInfo.tokens
 
 ## Notes
 
-- The footer keeps its compact single-line format: the cache rate always shows one decimal, and speeds use one decimal below 100 (integers above). Live estimates are not marked with `~`.
+- The footer keeps its compact single-line format: icons use the primary text color, numbers stay muted gray, the cache rate always shows one decimal, and speeds use one decimal below 100 (integers above). Live estimates are not marked with `~`.
 - Not shown: context window, steps, total, reasoning, cache write, estimated cost, TTFT, run time.
 - `core/performance.js` and `services/performance-monitor.js` are derived from the MIT-licensed upstream plugin; see [LICENSE-UPSTREAM](LICENSE-UPSTREAM).
 - Mount point: `prompt.footer.status`.
