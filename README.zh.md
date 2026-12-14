@@ -2,27 +2,36 @@
 
 [English](README.md)
 
-OpenCode TUI 状态栏插件，在输入框底部显示当前会话的 Token 用量：
+OpenCode TUI 状态栏插件，在输入框底部显示当前会话树的 Token 用量：
 
 ```text
-↑ 16k  ↓ 3.6k  cache 138k 90%  59 t/s
+↑16k ↓3.6k ch 138k 90.0% 59tps
 ```
 
-- `↑` 非缓存输入 Token（`tokens.input`）
-- `↓` 输出 Token（`tokens.output`）
-- `cache` 缓存读取 Token（`tokens.cache.read`）
-- `90%` 缓存命中率：`cache.read / (input + cache.read)`
-- `59 t/s` 最近一步的生成速度：`(output + reasoning) / 首个 token→流结束耗时`
+- `↑` 非缓存输入 Token：`Σ tokens.input`
+- `↓` 输出 Token：`Σ tokens.output`（不含 reasoning）
+- `ch` 缓存读取 Token：`Σ tokens.cache.read`
+- `90.0%` 缓存命中率：`read / (input + read + write)`，保留 1 位小数
+- `59tps` 全会话加权生成速度：`Σ(output + reasoning) / Σ生成时长`
 
-命中率颜色：≥70% 绿色、40–69% 黄色、<40% 红色。会话没有 Token 数据时自动隐藏。
+命中率颜色：≥70% 绿色、40–69% 黄色、<40% 红色。会话树没有 Token 数据时自动隐藏。
 
-## 数据来源
+## 统计口径
 
-读取 `SessionInfo.tokens`，由服务端在每个 step 结束时通过 `session.usage.updated` 更新。一个回合内多次工具调用会产生多次 step，数字会随之多次刷新。
+口径与 [`@chenlongapps/opencode-token-usage`](https://github.com/chenlongapps/opencode-token-usage) 一致：
 
-`t/s` 从当前会话最近的 assistant step 计算，分子为 `tokens.output + tokens.reasoning`，分母为「首个生成 token → 响应流结束」。首个 token 优先取插件监听到的首个内容事件，其次取消息上的 `time.firstToken` 或内容分片时间；都没有时回退到请求开始时间。数值取最近一个已完成的 step，不是整段会话的平均值；正常情况下不含首 token 等待时间（TTFT），也不含工具执行时间。消息缓存里没有可用计时数据时只隐藏 `t/s`。
+- **范围**：当前会话所在的整棵树 —— 当前会话 + 所有后代会话（含 subagent）。消息按 ID 去重，fork 复制出来的 `ID_数字` 消息剔除。
+- **参与统计的消息**：`assistant` 与 `compaction`。Token 字段直接累加；`cache.write` 计入命中率分母，但不单独显示。
+- **TPS**：只统计有生成量（`output + reasoning`）且请求跨度 ≥100ms 的 assistant 调用。reasoning 完整可见时用交付窗口（`firstToken → streamed`），reasoning 为摘要/隐藏时用整个请求（`created → streamed`）。总生成量除以总时长，所以是全会话加权平均，不是最近一步。
+- **流式 TPS**：流式过程中显示与上游插件同一套实时采样结果（100ms 采样桶、2s 窗口、≥3 批、≥500ms、≥20 token、EWMA 0.35，另有慢速流判定；2s 无数据后估算过期）。step 结束后由服务端上报的用量替换估算值。
 
-插件不做轮询，也不估算流式过程中的 Token 数。
+## 数据更新机制
+
+不再读取 `SessionInfo.tokens` 聚合值，而是从服务端按消息重算，因此 compaction 与子会话都计入。刷新策略与上游插件一致：
+
+- 在 `session.usage.recorded/updated`、`session.step.ended/failed`、`session.compaction.ended/failed`、`session.message.content.updated`、`session.revert.*`、`session.execution.*`、会话树变化以及全局配置/重连事件上触发重读。
+- 刷新合并进固定的 80ms 窗口，同一时间只有一个请求在跑；失败后 3s 重试，并保留上一次成功的数据。
+- 只重读发生变更的会话，未变更的历史直接复用；消息按 `order: "asc"`、`limit: 100` 分页拉取，单次读取 30s 超时。
 
 ## 加载
 
@@ -45,15 +54,22 @@ Windows 使用正斜杠，例如 `"D:/plugins/oc-token-stat"`。
 
 ```text
 oc-token-stat/
-├─ package.json   # 只导出 ./tui
-├─ tui.tsx        # 插件实现
-├─ README.md      # 英文说明
-└─ README.zh.md   # 中文说明
+├─ package.json                    # 只导出 ./tui
+├─ tui.tsx                         # 渲染与挂载（单行 footer）
+├─ core/
+│  ├─ usage.js                     # 逐消息求和、命中率
+│  └─ performance.js               # 历史 TPS/TTFT（上游 MIT 代码）
+├─ services/
+│  ├─ source.js                    # 会话树 + 消息分页
+│  ├─ controller.js                # 事件集 + 80ms 节流 + 3s 重试
+│  └─ performance-monitor.js       # 实时流采样（上游 MIT 代码）
+├─ LICENSE-UPSTREAM                # 上游 MIT 声明
+├─ README.md / README.zh.md
 ```
 
 ## 说明
 
-- 只统计当前会话自身，不包含子代理会话
-- `cache.write` 不展示，也不计入命中率分母
-- `t/s` 只反映最近一个 step；切换会话或插件重载后直接从消息缓存恢复，不额外请求
-- 插件挂载点为 `prompt.footer.status`
+- 显示格式：单行纯文字，命中率保留 1 位小数，速度 <100 保留 1 位小数、≥100 取整；实时估算不加 `~`。
+- 不显示：上下文窗口、steps、total、reasoning、cache.write、预估费用、TTFT、运行时长。
+- `core/performance.js` 与 `services/performance-monitor.js` 来自 MIT 许可的上游插件，见 [LICENSE-UPSTREAM](LICENSE-UPSTREAM)。
+- 插件挂载点为 `prompt.footer.status`。
