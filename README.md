@@ -25,7 +25,7 @@ One-line footer status in `prompt.footer.status`. Icons use the primary text col
 
 ## Desktop GUI
 
-A left-aligned capsule in `composer.before`, below the quota pill row. It shows three groups: input and output with arrow icons, a hit-rate ring with cached tokens and percentage, and throughput with a gold lightning bolt. Values update with a short transition when they change (~500ms), throughput uses a live estimate from streaming deltas while generating, and the capsule animates in on first data. Hidden when there is no session or no token data.
+A left-aligned capsule in `composer.before`, below the quota pill row. It shows three groups: input and output with arrow icons, a hit-rate ring with cached tokens and percentage, and throughput with a gold lightning bolt. Numbers and the ring update immediately, shape-changing widths push neighbors horizontally for 200ms before settling, throughput uses a live estimate from streaming deltas while generating, and the capsule fades in with a 2s slide-right entrance on first data. Hidden when there is no session or no token data.
 
 ## Install
 

@@ -7,7 +7,7 @@
 // core/usage.js and core/performance.js; the live estimate is a small local
 // delta tracker. capsule.js is the pure @opencode/ui view.
 const plugin = require("@opencode/plugin")
-const { tokenCapsule, compact, formatSpeed, displayedNumber } = require("./capsule.js")
+const { tokenCapsule, compact, formatSpeed, displayedNumber, metricShapeChanged, TIMING } = require("./capsule.js")
 
 // ---------------------------------------------------------------------------
 // Aggregation (mirrors core/usage.js + core/performance.js)
@@ -461,11 +461,9 @@ function* uniqueMessages(snapshot) {
 // ---------------------------------------------------------------------------
 // Post-initial states publish with a leading-edge 100ms throttle: an update
 // after an idle period lands immediately, while updates arriving inside the
-// cadence share one timer for the remaining time. Vertical glyph roll is
-// currently disabled, so the shorter cadence keeps values fresh without
-// waiting for a long odometer animation. Mid-roll publishes still queue behind
-// the active roll and chain from its target. The first ready state still lands
-// at once.
+// cadence share one timer for the remaining time. Mid-roll publishes still
+// queue behind the active layout roll and chain from its target. The first
+// ready state still lands at once.
 const PRESENTATION_CADENCE_MS = 100
 
 // Consolidated by event family: 18 Server.OnEvent hooks cover
@@ -674,21 +672,19 @@ module.exports = plugin.defineWindow((ctx) => {
   const source = createHttpSource(Server)
   let state = { status: "loading" }
 
-  // JS-driven roll: 25 frames at 20ms (~500ms) for every change. Shape
-  // changes still push horizontal layout in the first half (~250ms) and settle
-  // on the new text in the second half. Each publish compares the five
-  // formatted texts; changed ones animate from the previous text to the new
-  // text in capsule.js while unchanged stay static. With ROLL_ENABLED = true
-  // changed values animate; set it to false to snap straight to the new state
-  // (the roll code stays in place either way).
+  // Only shape-changing updates animate: the numbers push horizontally for
+  // 200ms and then hold a 500ms settle window (700ms total, 35 frames at
+  // 20ms). Same-shape updates snap immediately and the ring stays static.
+  // ROLL_ENABLED = false disables the horizontal push as well.
   const ROLL_ENABLED = true
   const ROLL_INTERVAL_MS = 20
-  const ROLL_STEPS = 25
-  // First appearance of the capsule in a session: fade the capsule in at its
-  // final height and position, with no vertical rise or height unfolding.
-  // Driven by the host frame clock (task.wait), not fixed 20ms timers.
+  const LAYOUT_ROLL_MS = TIMING.layoutPushMs + TIMING.layoutSettleMs
+  const LAYOUT_ROLL_STEPS = Math.max(1, Math.round(LAYOUT_ROLL_MS / ROLL_INTERVAL_MS))
+  // First appearance of the capsule in a session: fade in while sliding right
+  // from 18px left over 2s, keeping final height and block size fixed. Driven
+  // by the host frame clock (task.wait), not fixed timers.
   const REVEAL_ENABLED = true
-  const REVEAL_DURATION_MS = 400
+  const REVEAL_DURATION_MS = 2000
   const METRIC_KEYS = ["token-input", "token-output", "token-cache-read", "token-cache-rate", "token-speed"]
   let roll = null
   let rollTimer
@@ -774,21 +770,21 @@ module.exports = plugin.defineWindow((ctx) => {
       changed.Fire()
       return
     }
-    roll = { from, to, dir, progress: 0 }
+    roll = { from, to, dir, progress: 0, layoutOnly: true }
     changed.Fire()
     let step = 0
     const tick = () => {
       rollTimer = undefined
       if (generation !== rollGeneration) return
       step++
-      if (step >= ROLL_STEPS) {
+      if (step >= LAYOUT_ROLL_STEPS) {
         roll = null
         const queued = queuedState
         queuedState = null
         if (queued) {
           const currentTexts = metricTexts(state)
           const queuedTexts = metricTexts(queued)
-          if (currentTexts && queuedTexts) {
+          if (currentTexts && queuedTexts && metricShapeChanged(currentTexts, queuedTexts)) {
             startRoll(queued, currentTexts, queuedTexts)
             return
           }
@@ -797,7 +793,7 @@ module.exports = plugin.defineWindow((ctx) => {
         changed.Fire()
         return
       }
-      roll = { from, to, dir, progress: step / ROLL_STEPS }
+      roll = { from, to, dir, progress: step / LAYOUT_ROLL_STEPS, layoutOnly: true }
       changed.Fire()
       rollTimer = setTimer(tick, ROLL_INTERVAL_MS)
     }
@@ -862,6 +858,11 @@ module.exports = plugin.defineWindow((ctx) => {
     }
     const fromTexts = {}
     for (const key of METRIC_KEYS) fromTexts[key] = previousTexts[key]
+    if (!metricShapeChanged(fromTexts, toTexts)) {
+      state = next
+      changed.Fire()
+      return
+    }
     startRoll(next, fromTexts, toTexts)
   }
 

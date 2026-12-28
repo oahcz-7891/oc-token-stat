@@ -20,10 +20,15 @@
 const ui = require("@opencode/ui")
 
 const ROLL_HEIGHT = 16
-const LAYOUT_PHASE = 0.5
-// Temporary preview switch: keep only the horizontal layout push and disable
-// the vertical odometer roll. Set back to true to restore vertical glyph motion.
+const TIMING = Object.freeze({
+  layoutPushMs: 200,
+  layoutSettleMs: 500,
+})
+const LAYOUT_PHASE = TIMING.layoutPushMs / (TIMING.layoutPushMs + TIMING.layoutSettleMs)
+// Keep only the horizontal layout push and disable the vertical odometer roll.
+// Set back to true to restore vertical glyph motion.
 const VERTICAL_ROLL_ENABLED = false
+const REVEAL_SLIDE_PX = 18
 const TEXT_PROPS = Object.freeze({
   size: 12,
   weight: 440,
@@ -241,12 +246,28 @@ function sameMetricShape(before, after) {
   )
 }
 
+// True when any formatted metric changes digit count, decimal point, fraction
+// digits or suffix, i.e. when the capsule needs a horizontal layout push.
+function metricShapeChanged(fromTexts, toTexts) {
+  if (!fromTexts || !toTexts) return false
+  const keys = new Set([...Object.keys(fromTexts), ...Object.keys(toTexts)])
+  for (const key of keys) {
+    const from = fromTexts[key]
+    const to = toTexts[key]
+    if (from === to) continue
+    const before = metricParts(from)
+    const after = metricParts(to)
+    if (!before || !after || !sameMetricShape(before, after)) return true
+  }
+  return false
+}
+
 function easeInOutCubic(value) {
   return value < 0.5 ? 4 * value * value * value : 1 - Math.pow(-2 * value + 2, 3) / 2
 }
 
 function ringPercentage(rate, roll) {
-  if (!roll || !(roll.progress < 1)) return rate
+  if (!roll || roll.layoutOnly || !(roll.progress < 1)) return rate
   const from = roll.from && roll.from["token-cache-rate"]
   const to = roll.to && roll.to["token-cache-rate"]
   if (from === undefined || to === undefined) return rate
@@ -440,8 +461,9 @@ function tokenCapsule(data, roll, reveal, dark = false) {
   const rootProps = { direction: "row", w: "full", justify: "start", align: "center", mb: 2 }
   if (typeof reveal === "number" && reveal < 1) {
     const progress = Math.max(0, reveal)
-    // Fade only: keep the capsule at its final position and height so first
-    // appearance has no vertical rise or height unfolding.
+    // Fade in while sliding right from 18px left to the final position. The
+    // layout slot and height stay fixed so first appearance never shifts the
+    // rows below.
     return ui.row(rootProps, [
       ui.box(
         {
@@ -450,6 +472,7 @@ function tokenCapsule(data, roll, reveal, dark = false) {
           justify: "start",
           align: "center",
           opacity: progress,
+          offset: { x: -REVEAL_SLIDE_PX * (1 - progress), y: 0 },
         },
         [capsule],
       ),
@@ -458,4 +481,12 @@ function tokenCapsule(data, roll, reveal, dark = false) {
   return ui.row(rootProps, [capsule])
 }
 
-module.exports = { tokenCapsule, compact, formatSpeed, displayedNumber, ringPercentage }
+module.exports = {
+  tokenCapsule,
+  compact,
+  formatSpeed,
+  displayedNumber,
+  ringPercentage,
+  metricShapeChanged,
+  TIMING,
+}

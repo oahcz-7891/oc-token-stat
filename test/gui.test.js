@@ -1,4 +1,4 @@
-import test from "node:test"
+﻿import test from "node:test"
 import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 import vm from "node:vm"
@@ -78,6 +78,8 @@ function pinnedGlyphsOf(node) {
 }
 
 const near = (actual, expected) => Math.abs(actual - expected) < 1e-9
+// 200ms horizontal push inside the 700ms layout roll.
+const LAYOUT_PHASE = 2 / 7
 
 // Load gui/capsule.js directly with a stubbed @opencode/ui so the retained
 // pure rolling view can be exercised with synthetic roll data.
@@ -284,7 +286,7 @@ function createHarness(getMessages, source = initSource) {
   }
 }
 
-test("GUI mid-roll publish stays continuous and chains from the active layout roll target", async (t) => {
+test("GUI rapid same-shape publishes snap numbers immediately with no roll timers", async (t) => {
   const base = {
     id: "m1",
     type: "assistant",
@@ -296,7 +298,8 @@ test("GUI mid-roll publish stays continuous and chains from the active layout ro
   assert.notEqual(fastCadence, initSource, "test shortens only the presentation cadence")
   const harness = createHarness(() => serverMessages, fastCadence)
   t.after(() => harness.dispose())
-  const { slot, view, handlers } = harness
+  const { slot, view, handlers, delays } = harness
+  view.reducedMotion = true
   slot.render(view, { sessionId: "s1" })
   assert.ok(
     await waitFor(() => {
@@ -305,49 +308,33 @@ test("GUI mid-roll publish stays continuous and chains from the active layout ro
     }, 2_000),
     "initial state renders",
   )
-  const speedRolling = (tree) => rollingBoxesOf(metricGroupOf(tree, "token-speed")).length > 0
-  const oldSpeedChars = (tree) =>
-    rollingBoxesOf(metricGroupOf(tree, "token-speed"))
-      .map((box) => pinnedGlyphsOf(box))
-      .filter((glyphs) => glyphs.length === 2)
-      .map((glyphs) => textContentOf(glyphs[0]))
-      .join("")
 
-  // First publish rolls 60.0 -> 167 with a ~500ms roll. The second publish
-  // lands mid-roll while only part of that roll has elapsed.
-  serverMessages = [{ ...base, tokens: { ...base.tokens, output: 10_000 } }]
+  // Successive same-shape publishes snap immediately to each new state and
+  // schedule no layout-roll frames. Output stays in the "N.Nk" shape.
+  serverMessages = [{ ...base, tokens: { ...base.tokens, output: 4_100 } }]
   handlers["session.usage.updated"]({ data: { sessionID: "s1" } })
   assert.ok(
     await waitFor(() => {
       const tree = slot.render(view, { sessionId: "s1" })
-      return tree && speedRolling(tree)
+      return tree && metricTextOf(tree, "token-speed") === "68.3"
     }, 2_000),
-    "first speed roll started",
+    "first same-shape update snaps immediately",
   )
-  serverMessages = [{ ...base, tokens: { ...base.tokens, output: 20_000 } }]
+  assert.equal(rollingBoxesOf(slot.render(view, { sessionId: "s1" })).length, 0, "no number animation renders")
+  serverMessages = [{ ...base, tokens: { ...base.tokens, output: 5_100 } }]
   handlers["session.usage.updated"]({ data: { sessionID: "s1" } })
-
-  let sawChainedTarget = false
-  let settled = false
-  const deadline = Date.now() + 4_000
-  while (Date.now() < deadline) {
-    const tree = slot.render(view, { sessionId: "s1" })
-    if (tree) {
-      const text = metricTextOf(tree, "token-speed")
-      if (text === "167") sawChainedTarget = true
-      if (text === "333") {
-        settled = true
-        break
-      }
-    }
-    await sleep(10)
-  }
-  assert.ok(sawChainedTarget, "second roll chains from the completed first target 167")
-  assert.ok(settled, "eventually settles to the newest target 333 without a mid-roll jump")
-  assert.equal(rollingBoxesOf(slot.render(view, { sessionId: "s1" })).length, 0)
+  assert.ok(
+    await waitFor(() => {
+      const tree = slot.render(view, { sessionId: "s1" })
+      return tree && metricTextOf(tree, "token-speed") === "85.0"
+    }, 2_000),
+    "second same-shape update snaps to the newest target",
+  )
+  assert.equal(rollingBoxesOf(slot.render(view, { sessionId: "s1" })).length, 0, "no number animation renders")
+  assert.equal(delays.filter((seconds) => seconds === 0.02).length, 0, "no roll frames are scheduled")
 })
 
-test("GUI same-shape and shape-changing rolls both use 25 frames (~500ms)", async (t) => {
+test("GUI same-shape updates snap while shape changes run the 35-frame horizontal layout roll", async (t) => {
   const base = {
     id: "m1",
     type: "assistant",
@@ -375,7 +362,7 @@ test("GUI same-shape and shape-changing rolls both use 25 frames (~500ms)", asyn
   const rollTicks = () => delays.filter((seconds) => seconds === 0.02).length
   assert.equal(rollTicks(), 0, "initial state snaps without rolling")
 
-  // Every changed metric keeps its shape: 25 frames (~500ms) and immediate text.
+  // Same-shape update: values snap with no roll frames or glyph columns.
   serverMessages = [
     { ...base, tokens: { ...base.tokens, input: 16_000, cache: { read: 136_000, write: 0 } } },
   ]
@@ -384,22 +371,19 @@ test("GUI same-shape and shape-changing rolls both use 25 frames (~500ms)", asyn
   assert.ok(
     await waitFor(() => {
       const tree = slot.render(view, { sessionId: "s1" })
-      if (!tree || rollTicks() === 0 || metricTextOf(tree, "token-input") !== "16k") return false
+      if (!tree || metricTextOf(tree, "token-input") !== "16k") return false
       sameTree = tree
       return true
     }, 2_000),
-    "same-shape roll starts with the new values immediately visible",
+    "same-shape update snaps to the new values",
   )
   assert.equal(metricTextOf(sameTree, "token-cache-read"), "136k")
   assert.equal(metricTextOf(sameTree, "token-cache-rate"), "89.5%")
-  assert.equal(rollingBoxesOf(sameTree).length, 0, "same-shape rolls have no horizontal layout columns")
-  assert.ok(
-    await waitFor(() => rollTicks() === 25 && harness.activeTimers() === 0, 3_000),
-    "same-shape roll runs through 25 frames",
-  )
-  assert.equal(rollTicks(), 25, "same-shape roll uses 25 frames (~500ms)")
+  assert.equal(rollingBoxesOf(sameTree).length, 0, "same-shape updates render static cells")
+  assert.equal(rollTicks(), 0, "same-shape update schedules no roll frames")
 
-  // Shape-changing output (3.6k -> 10k) and speed (60.0 -> 167): also 25 frames (~500ms).
+  // Shape-changing output (3.6k -> 10k) and speed (60.0 -> 167) start a
+  // horizontal-only layout roll: 200ms push + 500ms settle = 700ms, 35 frames.
   serverMessages = [
     {
       ...base,
@@ -407,16 +391,19 @@ test("GUI same-shape and shape-changing rolls both use 25 frames (~500ms)", asyn
     },
   ]
   handlers["session.usage.updated"]({ data: { sessionID: "s1" } })
+  const rollTicksAtStart = rollTicks()
   let layoutTree
   assert.ok(
     await waitFor(() => {
       const tree = slot.render(view, { sessionId: "s1" })
-      if (!tree || rollTicks() <= 25) return false
-      if (!rollingBoxesOf(metricGroupOf(tree, "token-output")).length) return false
+      if (!tree || rollTicks() <= rollTicksAtStart) return false
+      const outputBoxes = rollingBoxesOf(metricGroupOf(tree, "token-output"))
+      const speedBoxes = rollingBoxesOf(metricGroupOf(tree, "token-speed"))
+      if (!outputBoxes.length || !speedBoxes.length) return false
       layoutTree = tree
       return true
     }, 2_000),
-    "shape-changing layout roll starts with horizontal layout columns",
+    "shape-changing update starts the horizontal layout roll",
   )
   const layoutOffsets = [
     ...pinnedGlyphsOf(metricGroupOf(layoutTree, "token-output")),
@@ -427,18 +414,91 @@ test("GUI same-shape and shape-changing rolls both use 25 frames (~500ms)", asyn
     layoutOffsets.every((y) => y === 0 || Math.abs(y) === 16),
     "layout roll has no intermediate vertical glyph offsets",
   )
+  assert.equal(metricTextOf(layoutTree, "token-input"), "16k", "same-shape input still snaps immediately")
   assert.ok(
-    await waitFor(() => rollTicks() === 50 && harness.activeTimers() === 0, 3_000),
-    "layout roll runs through 25 frames",
-  )
-  assert.equal(rollTicks(), 50, "shape-changing roll uses 25 frames (~500ms)")
-  const settledTree = slot.render(view, { sessionId: "s1" })
-  assert.deepEqual(
-    METRIC_KEYS.map((key) => metricTextOf(settledTree, key)),
-    ["16k", "10k", "136k", "89.5%", "167"],
+    await waitFor(() => {
+      const tree = slot.render(view, { sessionId: "s1" })
+      return (
+        tree && rollingBoxesOf(tree).length === 0 &&
+        JSON.stringify(METRIC_KEYS.map((key) => metricTextOf(tree, key))) ===
+          JSON.stringify(["16k", "10k", "136k", "89.5%", "167"])
+      )
+    }, 3_000),
     "layout roll settles to exact new texts",
   )
-  assert.equal(rollingBoxesOf(settledTree).length, 0, "layout roll settles to static text")
+  assert.ok(
+    await waitFor(() => rollTicks() === rollTicksAtStart + 35 && harness.activeTimers() === 0, 3_000),
+    "layout roll runs through all 35 frames",
+  )
+  assert.equal(rollTicks(), rollTicksAtStart + 35, "20ms frames cover the 35-frame 700ms layout roll")
+})
+
+test("GUI mid-roll update queues behind the active layout roll and chains to the latest target", async (t) => {
+  const base = {
+    id: "m1",
+    type: "assistant",
+    tokens: { input: 15_000, output: 3_600, reasoning: 0, cache: { read: 135_000, write: 0 } },
+    time: { created: 1_000, streamed: 61_000 },
+  }
+  let serverMessages = [base]
+  const harness = createHarness(() => serverMessages)
+  t.after(() => harness.dispose())
+  const { slot, view, handlers } = harness
+  view.reducedMotion = true
+  const rollTicks = () => harness.delays.filter((seconds) => seconds === 0.02).length
+  slot.render(view, { sessionId: "s1" })
+  assert.ok(
+    await waitFor(() => {
+      const tree = slot.render(view, { sessionId: "s1" })
+      return tree && metricTextOf(tree, "token-speed") === "60.0" && rollTicks() === 0
+    }, 2_000),
+    "initial state renders without rolling",
+  )
+
+  // First shape-changing update starts the 35-frame layout roll.
+  serverMessages = [{ ...base, tokens: { ...base.tokens, output: 10_000 } }]
+  handlers["session.usage.updated"]({ data: { sessionID: "s1" } })
+  assert.ok(
+    await waitFor(() => {
+      const tree = slot.render(view, { sessionId: "s1" })
+      return tree && rollingBoxesOf(metricGroupOf(tree, "token-speed")).length > 0
+    }, 2_000),
+    "first layout roll starts",
+  )
+
+  // A newer state arrives mid-roll. It must not restart the active rollout.
+  serverMessages = [{ ...base, tokens: { ...base.tokens, output: 100_000 } }]
+  handlers["session.usage.updated"]({ data: { sessionID: "s1" } })
+
+  let sawFirstTarget = false
+  let sawLatestTarget = false
+  const deadline = Date.now() + 4_000
+  while (Date.now() < deadline) {
+    const tree = slot.render(view, { sessionId: "s1" })
+    if (tree) {
+      const speed = metricTextOf(tree, "token-speed")
+      if (speed === "167") sawFirstTarget = true
+      if (speed === "1667") {
+        sawLatestTarget = true
+        break
+      }
+    }
+    await sleep(10)
+  }
+  assert.ok(sawFirstTarget, "the active layout roll completes through the first target 167")
+  assert.ok(sawLatestTarget, "the queued state chains from the completed target to the latest 1667")
+
+  const settled = slot.render(view, { sessionId: "s1" })
+  assert.deepEqual(
+    METRIC_KEYS.map((key) => metricTextOf(settled, key)),
+    ["15k", "100k", "135k", "90.0%", "1667"],
+  )
+  assert.equal(rollingBoxesOf(settled).length, 0, "chained layout roll settles to static text")
+  assert.ok(
+    await waitFor(() => rollTicks() === 70 && harness.activeTimers() === 0, 3_000),
+    "both layout rolls run through all 35 frames",
+  )
+  assert.equal(rollTicks(), 70, "active and chained rolls each schedule 35 frames")
 })
 
 test("GUI capsule keeps the approved layout, raised elevation, hover highlight and gold bolt", async (t) => {
@@ -451,6 +511,7 @@ test("GUI capsule keeps the approved layout, raised elevation, hover highlight a
   const harness = createHarness(() => [message])
   t.after(() => harness.dispose())
   const { slot, view, delays, requests, handlers, state, versions } = harness
+  view.reducedMotion = true
 
   assert.equal(slot.render(view, { sessionId: "" }), null, "hidden without session")
   slot.render(view, { sessionId: "s1" })
@@ -569,7 +630,7 @@ test("GUI capsule keeps the approved layout, raised elevation, hover highlight a
   const rollTimersBefore = () => delays.filter((seconds) => seconds === 0.02).length
   const rollTimersAtStart = rollTimersBefore()
   handlers["session.usage.updated"]({ data: { sessionID: "s1" } })
-  await sleep(180)
+  await sleep(220)
   assert.ok(delays.includes(0.04), "post-initial metric refresh still coalesces on the host task clock")
   assert.ok(
     !delays.includes(0.1),
@@ -653,7 +714,7 @@ test("GUI output includes reasoning and cache rate uses raw token totals", async
   assert.equal(metricTextOf(tree, "token-cache-rate"), "93.0%", "hit rate rounds the raw cache share, not formatted tokens")
 })
 
-test("GUI capsule fades in on first appearance without vertical motion and cancels reveal on switch or reduced motion", async (t) => {
+test("GUI capsule fades in and slides right on first appearance and cancels reveal on switch or reduced motion", async (t) => {
   const message = {
     id: "m1",
     type: "assistant",
@@ -684,9 +745,14 @@ test("GUI capsule fades in on first appearance without vertical motion and cance
   assert.equal(revealBox.children[0].type, "frame", "capsule frame stays at its full fixed height inside")
   assert.equal(revealBox.children[0].props.h, 32)
   assert.ok(revealBox.props.opacity >= 0 && revealBox.props.opacity <= 1)
-  assert.equal(revealBox.props.offset, undefined, "reveal has no vertical offset")
+  const revealOffset = revealBox.props.offset
+  assert.ok(revealOffset, "reveal carries a horizontal slide offset")
+  assert.equal(revealOffset.y, 0, "reveal has no vertical offset")
+  assert.ok(revealOffset.x < 0 && revealOffset.x >= -18, "reveal starts left of its final position")
   const firstOpacity = revealBox.props.opacity
+  const firstSlide = revealOffset.x
   let faded = false
+  let slidRight = false
   let settled
   assert.ok(
     await waitFor(() => {
@@ -696,12 +762,15 @@ test("GUI capsule fades in on first appearance without vertical motion and cance
         settled = tree
         return true
       }
-      if (tree.children[0].props.opacity > firstOpacity) faded = true
+      const box = tree.children[0].props
+      if (box.opacity > firstOpacity) faded = true
+      if (box.offset && box.offset.x > firstSlide) slidRight = true
       return false
-    }, 2_000),
+    }, 3_500),
     "reveal reaches the resting capsule tree",
   )
   assert.ok(faded, "capsule opacity increases before settling")
+  assert.ok(slidRight, "capsule slides right toward its final position")
   assert.equal(settled.props.align, "center")
   assert.equal(settled.props.mb, 2, "resting root row keeps the 2pt bottom gap")
   assert.equal(settled.children.length, 1)
@@ -748,7 +817,7 @@ test("GUI capsule fades in on first appearance without vertical motion and cance
   assert.equal(moving.activeTimers(), 0, "dispose cleans the remaining timer")
 })
 
-test("GUI live TPS and completion share one 100ms throttle, horizontal-only roll, and settle to static text", async (t) => {
+test("GUI live TPS and completion snap numbers on the 100ms throttle with no shape-changing layout", async (t) => {
   const base = {
     id: "m1",
     type: "assistant",
@@ -759,6 +828,7 @@ test("GUI live TPS and completion share one 100ms throttle, horizontal-only roll
   const harness = createHarness(() => serverMessages)
   t.after(() => harness.dispose())
   const { slot, view, handlers } = harness
+  view.reducedMotion = true
 
   assert.deepEqual(
     Object.keys(handlers).sort(),
@@ -868,8 +938,8 @@ test("GUI live TPS and completion share one 100ms throttle, horizontal-only roll
   )
   assert.equal(speedOf(liveTree), "50.0", "live TPS uses streaming deltas, not historical 60.0")
   assert.equal(speedValueOf(liveTree), 50, "live speed metric value preserves the decrease")
-  assert.equal(speedValueOf(liveTree) < 60, true, "live TPS rolls down to the real streaming value")
-  assert.equal(rollingBoxesOf(liveTree).length, 0, "live TPS is static once its target text is visible")
+  assert.equal(speedValueOf(liveTree) < 60, true, "live TPS snaps down to the real streaming value")
+  assert.equal(rollingBoxesOf(liveTree).length, 0, "live TPS renders static cells")
   assert.equal(speedIconOf(liveTree).props.color, "status-warning")
   assert.equal(boxesOf(liveTree).length, 0, "no live dot/box while live TPS is active")
 
@@ -900,30 +970,31 @@ test("GUI live TPS and completion share one 100ms throttle, horizontal-only roll
   assert.notEqual(immediateAfterCompletion, "75.3")
 
   let settled
-  let sawVerticalRoll = false
   assert.ok(
     await waitFor(() => {
       const candidate = slot.render(view, { sessionId: "s1" })
       if (!candidate) return false
-      if (rollingBoxesOf(candidate).length > 0) sawVerticalRoll = true
       if (speedOf(candidate) !== "75.3" || boxesOf(candidate).length !== 0) return false
       settled = candidate
       return true
     }, 8_000),
     "throughput settles to historical TPS",
   )
-  assert.equal(sawVerticalRoll, false, "completion publish keeps vertical roll disabled")
   assert.equal(speedOf(settled), "75.3")
   assert.equal(speedValueOf(settled), 75.3, "settled metric value matches formatted historical TPS")
-  assert.equal(speedValueOf(settled) > 50, true, "settled TPS rolls up to the historical value")
-  assert.equal(rollingBoxesOf(settled).length, 0, "settled state returns to static text")
-  assert.ok(harness.delays.filter((seconds) => seconds === 0.02).length > 0, "20ms roll frames were scheduled")
+  assert.equal(speedValueOf(settled) > 50, true, "settled TPS snaps up to the historical value")
+  assert.equal(rollingBoxesOf(settled).length, 0, "settled state renders static text")
+  assert.equal(
+    harness.delays.filter((seconds) => seconds === 0.02).length,
+    0,
+    "no number roll frames are scheduled",
+  )
   assert.equal(metricTextOf(settled, "token-output"), "4.6k")
   assert.equal(parseFloat(metricTextOf(settled, "token-output")), 4.6)
   assert.equal(speedIconOf(settled).props.color, "status-warning")
   assert.equal(boxesOf(settled).length, 0)
 })
-test("GUI all five numbers keep horizontal-only roll on the 100ms throttle and settle to exact text", async (t) => {
+test("GUI all five numbers push horizontally only on shape changes on the 100ms throttle", async (t) => {
   const base = {
     id: "m1",
     type: "assistant",
@@ -934,6 +1005,7 @@ test("GUI all five numbers keep horizontal-only roll on the 100ms throttle and s
   const harness = createHarness(() => serverMessages)
   t.after(() => harness.dispose())
   const { slot, view, handlers } = harness
+  view.reducedMotion = true
 
   slot.render(view, { sessionId: "s1" })
   assert.ok(
@@ -954,14 +1026,15 @@ test("GUI all five numbers keep horizontal-only roll on the 100ms throttle and s
   assert.deepEqual(METRIC_KEYS.map((key) => metricTextOf(initial, key)), initialTexts)
   assert.equal(rollingBoxesOf(initial).length, 0, "initial ready state snaps without rolling")
 
-  // Change all five displayed values; only output (3.6k -> 10k) and speed
-  // (60.0 -> 167) change shape and animate their layout horizontally.
+  // Only output (3.6k -> 10k) and speed (60.0 -> 167) change shape: they run
+  // the 35-frame horizontal layout roll. Input, cache-read and rate keep their
+  // shape and snap immediately, while the layoutOnly ring stays at the new rate.
   const tokenMessage = (input, output, read) => [
     { ...base, tokens: { input, output, reasoning: 0, cache: { read, write: 0 } } },
   ]
+  const rawTargetRate = (200_000 / 230_000) * 100
   serverMessages = tokenMessage(30_000, 10_000, 200_000)
   handlers["session.usage.updated"]({ data: { sessionID: "s1" } })
-
   let mid
   assert.ok(
     await waitFor(() => {
@@ -970,16 +1043,10 @@ test("GUI all five numbers keep horizontal-only roll on the 100ms throttle and s
       const outputBoxes = rollingBoxesOf(metricGroupOf(tree, "token-output"))
       const speedBoxes = rollingBoxesOf(metricGroupOf(tree, "token-speed"))
       if (!outputBoxes.length || !speedBoxes.length) return false
-      const offsets = [
-        ...pinnedGlyphsOf(metricGroupOf(tree, "token-output")),
-        ...pinnedGlyphsOf(metricGroupOf(tree, "token-speed")),
-      ].map((glyph) => glyph.props.offset.y)
-      if (!offsets.some((y) => y === 0)) return false
-      if (offsets.some((y) => Math.abs(y) > 0 && Math.abs(y) < 15.8)) return false
       mid = tree
       return true
     }, 4_000),
-    "shape-changing metrics animate horizontally with no vertical glyph offsets",
+    "shape-changing metrics animate the horizontal layout push",
   )
   for (const key of ["token-output", "token-speed"]) {
     const boxes = rollingBoxesOf(metricGroupOf(mid, key))
@@ -989,10 +1056,30 @@ test("GUI all five numbers keep horizontal-only roll on the 100ms throttle and s
       assert.equal(box.props.h, 16, `${key} column has fixed height`)
     }
   }
-  assert.equal(metricTextOf(mid, "token-input"), "30k", "same-shape input shows its new text immediately")
-  assert.equal(metricTextOf(mid, "token-cache-read"), "200k", "same-shape cache-read shows its new text immediately")
-  assert.equal(metricTextOf(mid, "token-cache-rate"), "87.0%", "same-shape cache-rate shows its new text immediately")
+  const layoutOffsets = [
+    ...pinnedGlyphsOf(metricGroupOf(mid, "token-output")),
+    ...pinnedGlyphsOf(metricGroupOf(mid, "token-speed")),
+  ].map((glyph) => glyph.props.offset.y)
+  assert.ok(layoutOffsets.some((y) => y === 0), "old glyphs stay visible during the layout phase")
+  assert.ok(
+    layoutOffsets.every((y) => y === 0 || Math.abs(y) === 16),
+    "horizontal-only layout roll has no intermediate vertical glyph offsets",
+  )
+  for (const key of ["token-input", "token-cache-read", "token-cache-rate"]) {
+    assert.equal(rollingBoxesOf(metricGroupOf(mid, key)).length, 0, `${key} renders static cells during layout roll`)
+  }
+  assert.equal(metricTextOf(mid, "token-input"), "30k", "same-shape input snaps immediately")
+  assert.equal(metricTextOf(mid, "token-cache-read"), "200k", "same-shape cache-read snaps immediately")
+  assert.equal(metricTextOf(mid, "token-cache-rate"), "87.0%", "same-shape cache-rate snaps immediately")
+  const midRing = walk(mid).find((node) => node.type === "progressCircle")
+  assert.ok(midRing, "ring renders during the layout roll")
+  assert.ok(
+    Math.abs(midRing.props.percentage - rawTargetRate) < 1e-9,
+    "layoutOnly roll keeps the ring at the new static rate instead of interpolating",
+  )
 
+  // After the layout phase (~200ms) the new texts are settled and the roll
+  // continues its fixed 35-frame (~700ms) settle window.
   assert.ok(
     await waitFor(() => {
       const tree = slot.render(view, { sessionId: "s1" })
@@ -1000,45 +1087,40 @@ test("GUI all five numbers keep horizontal-only roll on the 100ms throttle and s
         tree && rollingBoxesOf(tree).length === 0 &&
         JSON.stringify(METRIC_KEYS.map((key) => metricTextOf(tree, key))) === JSON.stringify(targetTexts)
       )
-    }, 4_000),
-    "roll settles back to static text",
-  )
-  assert.ok(
-    !harness.delays.includes(0.1),
-    "an idle refresh publishes on the leading edge instead of waiting the full 100ms cadence",
+    }, 2_000),
+    "layout phase settles to the exact target texts",
   )
   assert.ok(
     await waitFor(
-      () => harness.delays.filter((seconds) => seconds === 0.02).length === 25 && harness.activeTimers() === 0,
+      () => harness.delays.filter((seconds) => seconds === 0.02).length === 35 &&
+        harness.activeTimers() === 0,
       3_000,
     ),
-    "the shape-changing layout roll runs through all 25 frames",
+    "shape-changing layout roll runs through all 35 frames",
   )
   assert.equal(
     harness.delays.filter((seconds) => seconds === 0.02).length,
-    25,
-    "20ms roll frames cover the 25-frame ~500ms layout roll",
+    35,
+    "20ms frames cover the 35-frame 700ms layout roll",
   )
 
-  // Successive same-shape publishes show the new text immediately while the
-  // active roll chains from the previous target; updates inside the cadence
-  // window wait on one shared timer for the remaining time.
+  // Successive same-shape publishes snap immediately with no additional roll
+  // frames. Inside the 100ms cadence they share one leading-edge throttle timer.
   const secondTexts = ["40k", "20k", "250k", "86.2%", "333"]
   const thirdTexts = ["50k", "30k", "300k", "85.7%", "500"]
-  const rollTicksBeforeSecond = harness.delays.filter((seconds) => seconds === 0.02).length
+  const delaysBeforeSecond = harness.delays.length
   serverMessages = tokenMessage(40_000, 20_000, 250_000)
   handlers["session.usage.updated"]({ data: { sessionID: "s1" } })
   assert.ok(
-    await waitFor(
-      () => harness.delays.filter((seconds) => seconds === 0.02).length > rollTicksBeforeSecond,
-      4_000,
-    ),
-    "second roll starts",
+    await waitFor(() => {
+      const tree = slot.render(view, { sessionId: "s1" })
+      return tree && JSON.stringify(METRIC_KEYS.map((key) => metricTextOf(tree, key))) === JSON.stringify(secondTexts)
+    }, 2_000),
+    "second update snaps immediately",
   )
-  assert.equal(
-    metricTextOf(slot.render(view, { sessionId: "s1" }), "token-speed"),
-    "333",
-    "same-shape roll immediately shows the row 2 target",
+  assert.ok(
+    !harness.delays.slice(delaysBeforeSecond).includes(0.1),
+    "an idle update publishes on the leading edge without waiting the full 100ms cadence",
   )
   const delaysBeforeThird = harness.delays.length
   serverMessages = tokenMessage(50_000, 30_000, 300_000)
@@ -1048,44 +1130,25 @@ test("GUI all five numbers keep horizontal-only roll on the 100ms throttle and s
       () =>
         harness.delays
           .slice(delaysBeforeThird)
-          .some((seconds) => seconds > 0.02 && seconds < 0.1 && seconds !== 0.04),
+          .some((seconds) => seconds > 0 && seconds < 0.1 && seconds !== 0.04),
       2_000,
     ),
     "a consecutive update inside the 100ms cadence schedules one timer for the remaining time",
   )
-
-  let thirdRoll
   assert.ok(
     await waitFor(() => {
       const tree = slot.render(view, { sessionId: "s1" })
-      if (!tree || metricTextOf(tree, "token-speed") !== "500") return false
-      thirdRoll = tree
-      return true
-    }, 4_000),
-    "third publish chains from the row 2 target and shows the row 3 value",
+      return tree && JSON.stringify(METRIC_KEYS.map((key) => metricTextOf(tree, key))) === JSON.stringify(thirdTexts)
+    }, 2_000),
+    "third update snaps after the throttle timer",
   )
-  assert.equal(rollingBoxesOf(thirdRoll).length, 0, "same-shape roll has no vertical rolling columns")
-
-  let settled3
-  assert.ok(
-    await waitFor(() => {
-      const tree = slot.render(view, { sessionId: "s1" })
-      if (!tree || rollingBoxesOf(tree).length !== 0) return false
-      if (JSON.stringify(METRIC_KEYS.map((key) => metricTextOf(tree, key))) !== JSON.stringify(thirdTexts)) return false
-      settled3 = tree
-      return true
-    }, 4_000),
-    "third roll settles to the final texts",
-  )
-  assert.deepEqual(
-    METRIC_KEYS.map((key) => metricTextOf(settled3, key)),
-    thirdTexts,
-    "final displayed values exactly match the third publish target",
-  )
+  const settled3 = slot.render(view, { sessionId: "s1" })
+  assert.deepEqual(METRIC_KEYS.map((key) => metricTextOf(settled3, key)), thirdTexts)
   assert.equal(rollingBoxesOf(settled3).length, 0, "settled state has no rolling columns")
-  assert.deepEqual(
-    METRIC_KEYS.map((key) => metricTextOf(settled3, key)),
-    thirdTexts,
+  assert.equal(
+    harness.delays.filter((seconds) => seconds === 0.02).length,
+    35,
+    "same-shape updates schedule no additional roll frames",
   )
 
   // The retained pure view in gui/capsule.js: horizontal push only, no vertical roll.
@@ -1141,16 +1204,20 @@ test("GUI all five numbers keep horizontal-only roll on the 100ms throttle and s
         progress,
       },
     )
+  const midpoint = LAYOUT_PHASE / 2
   const oldWidth = metricGroupOf(speedTree("52.0", "164", 164, "up", 0), "token-speed").props.w
-  const newWidth = metricGroupOf(speedTree("52.0", "164", 164, "up", 0.5), "token-speed").props.w
+  const newWidth = metricGroupOf(speedTree("52.0", "164", 164, "up", LAYOUT_PHASE), "token-speed").props.w
   assert.equal(oldWidth, 25.2 + SAFETY * 2, "roll starts at the exact old metric width plus gutters")
   assert.equal(newWidth, 21.6 + SAFETY * 2, "roll settles at the exact new metric width plus gutters")
 
-  // First half: horizontal column-width push with vertically still glyphs.
-  // For a 25-frame roll this occupies the first ~250ms (progress < 0.5).
-  const growMid = speedTree("52.0", "164", 164, "up", 0.25)
+  // First phase: horizontal column-width push with vertically still glyphs.
+  // For the pure view roll this occupies progress < LAYOUT_PHASE (200ms of 700ms).
+  const growMid = speedTree("52.0", "164", 164, "up", midpoint)
   const growMidGroup = metricGroupOf(growMid, "token-speed")
-  assert.ok(near(growMidGroup.props.w, (oldWidth + newWidth) / 2), "25% progress is halfway through the horizontal width change")
+  assert.ok(
+    near(growMidGroup.props.w, (oldWidth + newWidth) / 2),
+    "push midpoint is halfway through the horizontal width change",
+  )
   const growBoxes = rollingBoxesOf(growMidGroup)
   assert.equal(growBoxes.length, 5, "52.0 -> 164 uses three integer columns, the decimal column and the old fractional column")
   for (const box of growBoxes) {
@@ -1160,19 +1227,31 @@ test("GUI all five numbers keep horizontal-only roll on the 100ms throttle and s
   const growOffsets = pinnedGlyphsOf(growMidGroup).map((glyph) => glyph.props.offset.y)
   assert.ok(growOffsets.some((y) => y === 0), "old glyphs stay visible at zero vertical offset")
   assert.ok(growOffsets.every((y) => y === 0 || Math.abs(y) === 16), "no intermediate vertical glyph offsets")
-  assert.equal(rollingBoxesOf(metricGroupOf(speedTree("52.0", "164", 164, "up", 0.5), "token-speed")).length, 0, "shape change settles directly at 0.5")
-  assert.equal(metricTextOf(speedTree("52.0", "164", 164, "up", 0.5), "token-speed"), "164", "settled 3-digit TPS text is exact")
+  assert.equal(
+    rollingBoxesOf(metricGroupOf(speedTree("52.0", "164", 164, "up", LAYOUT_PHASE), "token-speed")).length,
+    0,
+    "shape change settles directly at the layout phase",
+  )
+  assert.equal(
+    metricTextOf(speedTree("52.0", "164", 164, "up", LAYOUT_PHASE), "token-speed"),
+    "164",
+    "settled 3-digit TPS text is exact",
+  )
   assert.equal(metricTextOf(speedTree("52.0", "164", 164, "up", 1), "token-speed"), "164", "settled shape stays exact at 1")
 
-  const shrinkMid = speedTree("164", "52.0", 52, "down", 0.25)
+  const shrinkMid = speedTree("164", "52.0", 52, "down", midpoint)
   assert.ok(
     near(metricGroupOf(shrinkMid, "token-speed").props.w, (oldWidth + newWidth) / 2),
     "164 -> 52.0 pulls following content horizontally during the layout phase",
   )
-  assert.equal(metricTextOf(speedTree("164", "52.0", 52, "down", 0.5), "token-speed"), "52.0", "settled 2-digit TPS keeps one decimal")
+  assert.equal(
+    metricTextOf(speedTree("164", "52.0", 52, "down", LAYOUT_PHASE), "token-speed"),
+    "52.0",
+    "settled 2-digit TPS keeps one decimal",
+  )
   assert.equal(rollingBoxesOf(metricGroupOf(shrinkMid, "token-speed")).length, 5, "164 -> 52.0 has three integer columns, decimal column and new fractional column")
 
-  const decimalUp = speedTree("9.9", "10.0", 10, "up", 0.25)
+  const decimalUp = speedTree("9.9", "10.0", 10, "up", midpoint)
   const decimalGroup = metricGroupOf(decimalUp, "token-speed")
   assert.equal(rollingBoxesOf(decimalGroup).length, 3, "9.9 -> 10.0 uses three horizontal columns")
   assert.equal(textContentOf(decimalGroup.children[2]), ".", "existing decimal point stays in its own column")
@@ -1190,7 +1269,7 @@ test("GUI all five numbers keep horizontal-only roll on the 100ms throttle and s
     from: { "token-input": "9.9k" },
     to: { "token-input": "10k" },
     dir: { "token-input": "up" },
-    progress: 0.25,
+    progress: midpoint,
   })
   const suffixedGroup = metricGroupOf(suffixedTree, "token-input")
   assert.equal(textContentOf(suffixedGroup.children.at(-1)), "k", "suffix stays separate from digit alignment")

@@ -63,6 +63,8 @@ function glyphWidth(ch) {
 
 const round = (value) => Math.round(value * 1e6) / 1e6
 const near = (a, b, tolerance = 1e-6) => Math.abs(a - b) <= tolerance
+// 200ms horizontal push inside the 700ms layout roll.
+const LAYOUT_PHASE = 2 / 7
 
 // Small deterministic layout model of the pure capsule tree. Text advances can
 // be inflated beyond glyphWidth to simulate fonts whose real text is wider
@@ -243,25 +245,26 @@ test("TPS roll geometry is continuous at start and settlement and moves only hor
     )
     assertSameVisibleGlyphGeometry(rollEnd, staticTo, `${from}->${to} settles`, 0.01)
 
-    // At 0.5 the horizontal layout is complete and shape changes settle
-    // directly to the new value; earlier glyphs never move vertically.
-    const layoutBefore = visibleLeaves(speedTree(from, to, 0.499, direction), "token-speed", 1.15, 0)
-    const layoutAfter = visibleLeaves(speedTree(from, to, 0.501, direction), "token-speed", 1.15, 0)
-    assert.ok(Math.abs(layoutBefore.width - layoutAfter.width) < 0.2, `${from}->${to}: layout width continuous at 0.5`)
+    // At LAYOUT_PHASE (200ms of the 700ms roll) the horizontal layout is
+    // complete and shape changes settle directly to the new value; earlier
+    // glyphs never move vertically.
+    const layoutBefore = visibleLeaves(speedTree(from, to, LAYOUT_PHASE - 0.001, direction), "token-speed", 1.15, 0)
+    const layoutAfter = visibleLeaves(speedTree(from, to, LAYOUT_PHASE + 0.001, direction), "token-speed", 1.15, 0)
+    assert.ok(Math.abs(layoutBefore.width - layoutAfter.width) < 0.2, `${from}->${to}: layout width continuous at layout phase`)
     assertSameVisibleGlyphGeometry(
       layoutAfter,
       staticTo,
-      sameShape ? `${from}->${to} shows new text at 0.5` : `${from}->${to} settles at 0.5`,
+      sameShape ? `${from}->${to} shows new text at layout phase` : `${from}->${to} settles at layout phase`,
       1e-6,
     )
     for (const leaf of [...layoutBefore.leaves, ...layoutAfter.leaves]) {
       assert.ok(near(leaf.y + leaf.h / 2, 8, 1e-6), `${from}->${to}: no vertical glyph motion`)
     }
 
-    // Frame-by-frame continuity with init.js linear progress (25 frames, 20ms each, ~500ms).
+    // Frame-by-frame continuity across the 35-frame layout roll (20ms each).
     const frames = []
-    for (let step = 0; step < 25; step++) {
-      const progress = step / 25
+    for (let step = 0; step < 35; step++) {
+      const progress = step / 35
       const metric = layoutMetric(metricGroupOf(speedTree(from, to, progress, direction), "token-speed"), 1.15)
       frames.push({ progress, metric })
     }
@@ -275,7 +278,7 @@ test("TPS roll geometry is continuous at start and settlement and moves only hor
       const prev = frames[index - 1]
       const next = frames[index]
       assert.ok(Math.abs(prev.metric.width - next.metric.width) <= 4, `${from}->${to}: width step ${index} is smooth`)
-      if (prev.progress >= 0.5 || next.progress >= 0.5) continue
+      if (prev.progress >= LAYOUT_PHASE || next.progress >= LAYOUT_PHASE) continue
       const prevByPath = new Map(prev.metric.leaves.map((leaf) => [leaf.path, leaf]))
       for (const leaf of next.metric.leaves) {
         if (leaf.visibleW <= 0.05 || leaf.visibleH <= 0.05) continue
@@ -364,7 +367,7 @@ test("cache-read and cache-rate never overlap even with wider real font metrics"
   }
 })
 
-test("horizontal-only roll keeps layout easing, settles shape changes at 0.5 and shows same-shape values immediately", () => {
+test("horizontal-only roll pushes layout over the layout phase and shows same-shape values immediately", () => {
   const pinnedOffsets = (tree, key) =>
     walk(metricGroupOf(tree, key))
       .filter((node) => node.props && node.props.pin && node.props.offset && typeof node.props.offset.y === "number")
@@ -373,29 +376,33 @@ test("horizontal-only roll keeps layout easing, settles shape changes at 0.5 and
   const oldWidth = widthOf(speedTree("52.0"))
   const newWidth = widthOf(speedTree("164"))
   const widthAt = (raw) => widthOf(speedTree("52.0", "164", raw, "up"))
+  const midpoint = LAYOUT_PHASE / 2
 
-  // First half is still the original horizontal push; raw 0.25 is its midpoint.
-  assert.ok(near(widthAt(0.25), (oldWidth + newWidth) / 2, 1e-9), "raw 0.25 is the horizontal midpoint")
-  for (const raw of [0.25, 0.49]) {
+  // The first phase is the horizontal push; its midpoint is LAYOUT_PHASE / 2.
+  assert.ok(near(widthAt(midpoint), (oldWidth + newWidth) / 2, 1e-9), "layout midpoint is half the push progress")
+  for (const raw of [midpoint, LAYOUT_PHASE - 0.001]) {
     const leaves = visibleLeaves(speedTree("52.0", "164", raw, "up"), "token-speed", 1.15).leaves
     assert.ok(leaves.length > 0, `raw ${raw} keeps old glyphs visible`)
     assert.ok(leaves.every((leaf) => near(leaf.y + leaf.h / 2, 8, 1e-9)), `raw ${raw} has no vertical glyph motion`)
   }
 
-  // At 0.5 the layout completes and the new static value takes over directly.
-  assert.ok(near(widthAt(0.5), newWidth, 1e-9), "raw 0.5 completes horizontal layout")
-  assert.ok(Math.abs(widthAt(0.49) - newWidth) < 0.01, "horizontal speed approaches zero at boundary")
-  assert.ok(near(widthAt(0.51), newWidth, 1e-9), "horizontal layout stays fixed after 0.5")
+  // At LAYOUT_PHASE the layout completes and the new static value takes over.
+  assert.ok(near(widthAt(LAYOUT_PHASE), newWidth, 1e-9), "layout phase completes horizontal layout")
+  assert.ok(Math.abs(widthAt(LAYOUT_PHASE - 0.001) - newWidth) < 0.02, "horizontal speed approaches zero at boundary")
+  assert.ok(near(widthAt(LAYOUT_PHASE + 0.01), newWidth, 1e-9), "horizontal layout stays fixed after layout phase")
   assertSameVisibleGlyphGeometry(
-    visibleLeaves(speedTree("52.0", "164", 0.5, "up"), "token-speed", 1.15),
+    visibleLeaves(speedTree("52.0", "164", LAYOUT_PHASE, "up"), "token-speed", 1.15),
     visibleLeaves(speedTree("164"), "token-speed", 1.15),
-    "raw 0.5 settles to the new static value",
+    "layout phase settles to the new static value",
   )
-  assert.deepEqual(pinnedOffsets(speedTree("52.0", "164", 0.75, "up"), "token-speed"), [], "no pinned vertical layers after 0.5")
-  assert.ok(near(widthAt(0.75), newWidth, 1e-9), "width stays fixed during the second half")
+  assert.deepEqual(pinnedOffsets(speedTree("52.0", "164", 0.75, "up"), "token-speed"), [], "no pinned vertical layers after layout phase")
+  assert.ok(near(widthAt(0.75), newWidth, 1e-9), "width stays fixed during the settle window")
 
   // Horizontal ease stays symmetric around its midpoint.
-  assert.ok(near(widthAt(0.1) + widthAt(0.4), oldWidth + newWidth, 1e-9), "layout ease is symmetric around raw 0.25")
+  assert.ok(
+    near(widthAt(LAYOUT_PHASE * 0.25) + widthAt(LAYOUT_PHASE * 0.75), oldWidth + newWidth, 1e-9),
+    "layout ease is symmetric around its midpoint",
+  )
 
   // Same-shape values show the new static text immediately at every roll progress.
   const textOf = (tree) =>
@@ -448,4 +455,13 @@ test("cache-hit ring interpolates with easeInOutCubic during rolls and falls bac
     "ring inputs clamp to 0..100 before interpolation",
   )
   assert.equal(capsule.ringPercentage(42, undefined), 42, "missing roll returns the rate unchanged")
+  assert.ok(
+    near(ringOf(capsule.tokenCapsule(data, { ...rollAt(0.5), layoutOnly: true })).props.percentage, 96.5),
+    "layoutOnly roll keeps the ring static at the current rate",
+  )
+  assert.ok(
+    near(ringOf(capsule.tokenCapsule(data, { ...rollAt(0), layoutOnly: true })).props.percentage, 96.5),
+    "layoutOnly roll at progress 0 does not interpolate from the old rate",
+  )
+  assert.equal(capsule.ringPercentage(90, { ...rollAt(0.5), layoutOnly: true }), 90, "layoutOnly helper returns the current rate")
 })
