@@ -673,7 +673,7 @@ module.exports = plugin.defineWindow((ctx) => {
     const rate = Math.max(0, Math.min(100, summary.cacheRate * 100))
     return {
       "token-input": compact(tokens.input),
-      "token-output": compact(tokens.output),
+      "token-output": compact(tokens.output + tokens.reasoning),
       "token-cache-read": compact(tokens.cache.read),
       "token-cache-rate": `${rate.toFixed(1)}%`,
       "token-speed": finite(speed) ? formatSpeed(speed) : "",

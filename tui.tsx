@@ -52,7 +52,7 @@ function TokenStatus(props: {
     const speed = data.performance?.tps
     return {
       input: tokens.input,
-      output: tokens.output,
+      output: tokens.output + tokens.reasoning,
       read: tokens.cache.read,
       rate: cacheRate * 100,
       speed: typeof speed === "number" && Number.isFinite(speed) ? speed : undefined,

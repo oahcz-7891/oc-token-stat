@@ -373,7 +373,7 @@ function tokenCapsule(data, roll, reveal) {
   const hasSpeed = typeof speed === "number" && Number.isFinite(speed)
   const rate = Math.max(0, Math.min(100, summary.cacheRate * 100))
   const inputText = compact(tokens.input)
-  const outputText = compact(tokens.output)
+  const outputText = compact(tokens.output + tokens.reasoning)
   const cacheReadText = compact(tokens.cache.read)
   const rateText = `${rate.toFixed(1)}%`
   const speedText = hasSpeed ? formatSpeed(speed) : undefined

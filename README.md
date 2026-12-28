@@ -12,7 +12,7 @@ Desktop: ↑15k ↓3.6k ◯ 135k 90.0% ↯52.0
 | Field | Meaning |
 | --- | --- |
 | `↑` | Non-cached input tokens: `Σ tokens.input` |
-| `↓` | Output tokens: `Σ tokens.output` (reasoning not included) |
+| `↓` | Output tokens: `Σ(tokens.output + tokens.reasoning)` |
 | `↺` / `◯` | Cache read tokens: `Σ tokens.cache.read` |
 | `%` | Cache hit rate: `read / (input + read + write)`, one decimal |
 | `↯` | Session-wide throughput (tokens/s): `Σ(output + reasoning) / Σ generation time` |

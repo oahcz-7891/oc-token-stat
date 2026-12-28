@@ -14,7 +14,7 @@ Desktop: ↑15k ↓3.6k ◯ 135k 90.0% ↯52.0
 | 字段 | 含义 |
 | --- | --- |
 | `↑` | 非缓存输入 Token：`Σ tokens.input` |
-| `↓` | 输出 Token：`Σ tokens.output`（不含 reasoning） |
+| `↓` | 输出 Token：`Σ(tokens.output + tokens.reasoning)` |
 | `↺` / `◯` | 缓存读取 Token：`Σ tokens.cache.read` |
 | `%` | 缓存命中率：`read / (input + read + write)`，保留 1 位小数 |
 | `↯` | 全会话加权生成速度（tokens/s）：`Σ(output + reasoning) / Σ生成时长` |
