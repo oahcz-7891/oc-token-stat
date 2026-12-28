@@ -1,0 +1,6 @@
+id = "oc-token-stat"
+name = "oc-token-stat"
+version = "0.2.0"
+contract = "1.22"
+entry = "init.js"
+description = "Session-tree input/output tokens, cache hit rate and throughput above the composer"

@@ -1,0 +1,420 @@
+// Pure Desktop view for oc-token-stat.
+//
+// Renders one fit-content capsule in normal flow below the composer quota
+// pills. The layout and compact three-group style match the approved version:
+//   1. non-cached input and output, each with its own arrow icon
+//   2. hit-rate ring + cache-hit token count + percentage
+//   3. solid rounded lightning bolt + session throughput
+//
+// Numbers roll vertically: init.js drives per-frame progress. Static and
+// animated values share the same explicit glyph-cell model, so settling never
+// swaps font-measured text for approximate column widths. Same-width values
+// use one fixed-width clipped block with no horizontal movement. Digit-count
+// changes use place-aware columns whose widths tween with the same progress:
+// integer parts align right, while fractional digits and suffixes stay separate.
+// Added/removed digits therefore push content without start/end layout jumps,
+// and each metric reserves safety gutters so wider real glyphs cannot cover the
+// neighbouring metric.
+// The capsule keeps the native raised elevation and composer-pill hover style;
+// the lightning stays on the semantic warning tone.
+const ui = require("@opencode/ui")
+
+const ROLL_HEIGHT = 16
+const REVEAL_RISE = 4
+const LAYOUT_PHASE = 0.5
+const TEXT_PROPS = Object.freeze({
+  size: 12,
+  weight: 440,
+  color: "text-strong",
+  tabular: true,
+  noWrap: true,
+  lineHeight: ROLL_HEIGHT,
+})
+
+function withSuffix(value, suffix) {
+  const rounded = value.toFixed(1)
+  return `${rounded.endsWith(".0") ? rounded.slice(0, -2) : rounded}${suffix}`
+}
+
+function compact(value) {
+  if (!Number.isFinite(value) || value <= 0) return "0"
+  if (value >= 999_500) return withSuffix(value / 1_000_000, "m")
+  if (value >= 10_000) return `${Math.round(value / 1_000)}k`
+  if (value >= 1_000) return withSuffix(value / 1_000, "k")
+  return `${Math.round(value)}`
+}
+
+function formatSpeed(value) {
+  // TPS below 100 always keeps one decimal, including exact integers (52 -> "52.0").
+  return value >= 100 ? `${Math.round(value)}` : value.toFixed(1)
+}
+
+function displayedNumber(text) {
+  const numeric = parseFloat(text)
+  if (!Number.isFinite(numeric)) return 0
+  if (text.endsWith("m")) return Math.round(numeric * 1_000_000)
+  if (text.endsWith("k")) return Math.round(numeric * 1_000)
+  return numeric
+}
+
+// Approximate tabular advance widths at 12pt for clipped column boxes.
+function glyphWidth(ch) {
+  if (!ch) return 0
+  if (ch === "." || ch === ",") return 3.6
+  if (ch === "%") return 10.6
+  if (ch === "-") return 4.4
+  if (ch === "m") return 10.0
+  if (ch === "k") return 6.8
+  if (ch >= "0" && ch <= "9") return 7.2
+  return 7.0
+}
+
+function textWidth(text) {
+  let width = 0
+  for (const char of text || "") width += glyphWidth(char)
+  return width
+}
+
+const CAPSULE_PROPS = Object.freeze({
+  direction: "row",
+  align: "center",
+  gap: 12,
+  h: 32,
+  px: 12,
+  fill: "surface-1",
+  border: "border-weak",
+  borderWidth: 1,
+  radius: 11,
+  shadow: "raised",
+  hover: "surface-hover",
+  hoverTransition: "default",
+  hoverGroup: true,
+})
+
+function group(children, gap = 4) {
+  return ui.row({ direction: "row", align: "center", gap }, children)
+}
+
+function glyphCell(char) {
+  return ui.row(
+    {
+      w: glyphWidth(char),
+      h: ROLL_HEIGHT,
+      direction: "row",
+      align: "center",
+      justify: "center",
+    },
+    [ui.text(char, TEXT_PROPS)],
+  )
+}
+
+function textCells(text) {
+  return Array.from(text || "", glyphCell)
+}
+
+function glyphLayer(char, y) {
+  return ui.box(
+    {
+      pin: { left: 0, top: 0 },
+      offset: { x: 0, y },
+      w: glyphWidth(char),
+      h: ROLL_HEIGHT,
+      align: "center",
+      justify: "center",
+    },
+    [ui.text(char, TEXT_PROPS)],
+  )
+}
+
+function rollingColumn(oldChar, newChar, progress, direction, vertical = true, widthProgress = progress) {
+  const oldWidth = glyphWidth(oldChar)
+  const newWidth = glyphWidth(newChar)
+  // The layout slot tweens horizontally, while each glyph keeps its own fixed
+  // cell width. The glyph is clipped by the slot, never stretched or centered
+  // in a changing box, so it does not shift or resize while the slot moves.
+  const width = oldWidth + (newWidth - oldWidth) * widthProgress
+  const travel = vertical ? ROLL_HEIGHT : 0
+  const up = direction !== "down"
+  const oldY = travel === 0 || progress === 0 ? 0 : up ? -travel * progress : travel * progress
+  const newY = travel === 0 || progress === 1 ? 0 : up ? travel * (1 - progress) : travel * (progress - 1)
+  const children = []
+  if (oldChar) children.push(glyphLayer(oldChar, oldY))
+  if (newChar) children.push(glyphLayer(newChar, newY))
+  return ui.box(
+    {
+      w: width,
+      h: ROLL_HEIGHT,
+      clip: true,
+      direction: "row",
+      align: "center",
+    },
+    children,
+  )
+}
+
+function rollingWholeText(from, to, progress, direction) {
+  const width = textWidth(from)
+  const travel = ROLL_HEIGHT
+  const up = direction !== "down"
+  const oldY = progress === 0 ? 0 : up ? -travel * progress : travel * progress
+  const newY = progress === 1 ? 0 : up ? travel * (1 - progress) : travel * (progress - 1)
+  const glyph = (text, y) =>
+    ui.box(
+      {
+        pin: { left: 0, top: 0 },
+        offset: { x: 0, y },
+        w: width,
+        h: ROLL_HEIGHT,
+        direction: "row",
+        align: "center",
+        justify: "end",
+        gap: 0,
+      },
+      textCells(text),
+    )
+  return ui.box(
+    {
+      w: width,
+      h: ROLL_HEIGHT,
+      clip: true,
+      direction: "row",
+      align: "center",
+    },
+    [glyph(from, oldY), glyph(to, newY)],
+  )
+}
+
+function rollingText(from, to, progress, direction) {
+  const width = Math.max(from.length, to.length)
+  const columns = []
+  for (let place = width - 1; place >= 0; place--) {
+    const oldChar = from[from.length - 1 - place] || ""
+    const newChar = to[to.length - 1 - place] || ""
+    if (oldChar === newChar) {
+      if (oldChar) columns.push(glyphCell(oldChar))
+    } else {
+      columns.push(rollingColumn(oldChar, newChar, progress, direction))
+    }
+  }
+  return columns
+}
+
+// Every formatted metric uses the same visual places: integer digits align
+// from the right, while fractional digits and suffixes have separate columns.
+// This keeps the units digit stable when another integer digit is added or
+// removed, instead of pairing unrelated digits across a decimal point.
+function metricParts(text) {
+  if (typeof text !== "string") return undefined
+  const match = text.match(/^(\d+)(?:\.(\d+))?(.*)$/)
+  if (!match) return undefined
+  return {
+    integer: match[1],
+    point: match[2] !== undefined,
+    fraction: match[2] || "",
+    suffix: match[3],
+  }
+}
+
+function sameMetricShape(before, after) {
+  return (
+    before.integer.length === after.integer.length &&
+    before.fraction.length === after.fraction.length &&
+    before.point === after.point &&
+    before.suffix === after.suffix
+  )
+}
+
+function easeInOutCubic(value) {
+  return value < 0.5 ? 4 * value * value * value : 1 - Math.pow(-2 * value + 2, 3) / 2
+}
+
+function animationProgress(before, after, progress) {
+  const raw = Math.max(0, Math.min(1, progress))
+  if (sameMetricShape(before, after)) {
+    const eased = easeInOutCubic(raw)
+    return { layout: eased, glyph: eased }
+  }
+  // Horizontal layout and vertical glyph roll are equal halves with their own
+  // ease-in-out curves, so each segment starts and ends at zero velocity.
+  if (raw < LAYOUT_PHASE) {
+    return { layout: easeInOutCubic(raw / LAYOUT_PHASE), glyph: 0 }
+  }
+  return {
+    layout: 1,
+    glyph: easeInOutCubic((raw - LAYOUT_PHASE) / (1 - LAYOUT_PHASE)),
+  }
+}
+
+function rollingMetricText(from, to, progress, direction) {
+  const before = metricParts(from)
+  const after = metricParts(to)
+  if (!before || !after) return rollingText(from, to, progress, direction)
+
+  const phases = animationProgress(before, after, progress)
+  if (sameMetricShape(before, after)) {
+    // No digit count changed: lock the whole value to one fixed-width clip.
+    // The whole value uses one full-duration ease-in-out curve.
+    return [rollingWholeText(from, to, easeInOutCubic(Math.max(0, Math.min(1, progress))), direction)]
+  }
+
+  const columns = []
+  const push = (oldChar, newChar, vertical = true) => {
+    if (oldChar === newChar) {
+      if (oldChar) columns.push(glyphCell(oldChar))
+    } else {
+      columns.push(rollingColumn(oldChar, newChar, phases.glyph, direction, vertical, phases.layout))
+    }
+  }
+
+  // Right-align integer parts. Added/removed leading columns push the other
+  // digits horizontally while they keep their units/tens/hundreds places.
+  const integerWidth = Math.max(before.integer.length, after.integer.length)
+  for (let place = integerWidth - 1; place >= 0; place--) {
+    push(
+      before.integer[before.integer.length - 1 - place] || "",
+      after.integer[after.integer.length - 1 - place] || "",
+    )
+  }
+
+  // The point never rolls vertically; only its width opens or closes.
+  if (before.point || after.point) push(before.point ? "." : "", after.point ? "." : "", false)
+
+  // Fractional digits extend to the right and never shift integer places.
+  const fractionWidth = Math.max(before.fraction.length, after.fraction.length)
+  for (let index = 0; index < fractionWidth; index++) {
+    push(before.fraction[index] || "", after.fraction[index] || "")
+  }
+
+  const suffixWidth = Math.max(before.suffix.length, after.suffix.length)
+  for (let index = 0; index < suffixWidth; index++) {
+    push(before.suffix[index] || "", after.suffix[index] || "")
+  }
+  return columns
+}
+
+// Reserve a small safe gutter on both sides of every metric. Cell widths are
+// approximate font advances and a real rendered glyph can be slightly wider,
+// especially for wide suffixes like m/% and decimals. The gutter keeps that
+// ink inside the metric's own layout slot instead of letting it cover the
+// next metric while still avoiding any clipping of normal glyphs.
+const METRIC_SAFETY = 3
+
+function metricValue(key, text, roll) {
+  const entry =
+    roll && roll.from && roll.to && roll.from[key] !== undefined && roll.to[key] !== undefined
+      ? roll.from[key] !== roll.to[key]
+        ? roll.from[key]
+        : undefined
+      : undefined
+  const rolling = entry !== undefined && roll.progress < 1
+  let children
+  let contentWidth
+  if (rolling) {
+    const fromText = roll.from[key]
+    const toText = roll.to[key]
+    const direction = roll.dir && roll.dir[key]
+    const oldWidth = textWidth(fromText)
+    const newWidth = textWidth(toText)
+    const before = metricParts(fromText)
+    const after = metricParts(toText)
+    const layoutProgress = before && after ? animationProgress(before, after, roll.progress).layout : roll.progress
+    contentWidth = oldWidth + (newWidth - oldWidth) * layoutProgress
+    children = rollingMetricText(fromText, toText, roll.progress, direction)
+  } else {
+    contentWidth = textWidth(text)
+    // Static values use the exact same explicit cells as animated values, so
+    // settling never swaps font-measured text for approximate column widths.
+    children = textCells(text)
+  }
+  const width = contentWidth + METRIC_SAFETY * 2
+  return ui.row(
+    { key, direction: "row", align: "center", justify: "center", gap: 0, w: width, h: ROLL_HEIGHT },
+    children,
+  )
+}
+
+function iconMetric(icon, text, key, roll, iconProps = {}) {
+  return group([
+    ui.icon(icon, { size: 12, color: "icon-base", hoverGroupColor: "icon-strong", ...iconProps }),
+    metricValue(key, text, roll),
+  ])
+}
+
+function tokenCapsule(data, roll, reveal) {
+  if (!data || !data.summary) return null
+  const summary = data.summary
+  if (!summary.total) return null
+
+  const tokens = summary.tokens
+  const performance = data.performance || {}
+  const speed = performance.tps
+  const hasSpeed = typeof speed === "number" && Number.isFinite(speed)
+  const rate = Math.max(0, Math.min(100, summary.cacheRate * 100))
+  const inputText = compact(tokens.input)
+  const outputText = compact(tokens.output)
+  const cacheReadText = compact(tokens.cache.read)
+  const rateText = `${rate.toFixed(1)}%`
+  const speedText = hasSpeed ? formatSpeed(speed) : undefined
+
+  const capsule = ui.frame(CAPSULE_PROPS, [
+    group([
+      iconMetric("oc-token-stat:input", inputText, "token-input", roll),
+      iconMetric("oc-token-stat:output", outputText, "token-output", roll),
+    ], 10),
+    group([
+      ui.progressCircle({
+        percentage: rate,
+        size: 14,
+        strokeWidth: 2.4,
+        track: "border-weak",
+        progress: "icon-base",
+      }),
+      metricValue("token-cache-read", cacheReadText, roll),
+      metricValue("token-cache-rate", rateText, roll),
+    ], 6),
+    ...(hasSpeed
+      ? [
+          group([
+            ui.icon("oc-token-stat:speed", {
+              size: 12,
+              color: "status-warning",
+            }),
+            metricValue("token-speed", speedText, roll),
+          ]),
+        ]
+      : []),
+  ])
+
+  if (typeof reveal === "number" && reveal < 1) {
+    const progress = Math.max(0, reveal)
+    return ui.row(
+      {
+        direction: "row",
+        w: "full",
+        justify: "start",
+        align: "start",
+        h: CAPSULE_PROPS.h * progress,
+        clip: true,
+      },
+      [
+        ui.box(
+          {
+            direction: "row",
+            w: "full",
+            justify: "start",
+            align: "center",
+            opacity: progress,
+            offset: { x: 0, y: REVEAL_RISE * (1 - progress) },
+          },
+          [capsule],
+        ),
+      ],
+    )
+  }
+  return ui.row(
+    { direction: "row", w: "full", justify: "start", align: "center" },
+    [capsule],
+  )
+}
+
+module.exports = { tokenCapsule, compact, formatSpeed, displayedNumber }

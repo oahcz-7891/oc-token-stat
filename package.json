@@ -1,11 +1,18 @@
 {
   "name": "oc-token-stat",
   "version": "0.2.0",
-  "description": "OpenCode TUI status bar plugin showing session-tree input/output/cache tokens, cache hit rate and throughput",
+  "description": "OpenCode TUI and Desktop plugin showing session-tree input/output/cache tokens, cache hit rate and throughput",
   "type": "module",
   "exports": {
-    "./tui": "./tui.tsx"
+    "./tui": "./tui.tsx",
+    "./gui-experimental": "./gui/plugin.toml"
   },
+  "files": [
+    "tui.tsx",
+    "core",
+    "services",
+    "gui"
+  ],
   "dependencies": {
     "@opencode/plugin": "latest"
   },

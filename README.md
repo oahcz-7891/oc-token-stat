@@ -1,24 +1,35 @@
 # oc-token-stat
 
-OpenCode TUI plugin that shows the current session tree's token usage in the prompt footer:
+OpenCode plugin that shows the current session tree's token usage in the TUI footer and as a compact capsule in OpenCode Desktop.
 
 ```text
-↑16k ↓3.6k ↺138k 90.0% ↯59
+TUI:     ↑16k ↓3.6k ↺138k 90.0% ↯59
+Desktop: ↑15k ↓3.6k ◯ 135k 90.0% ↯52.0
 ```
+
+## Metrics
 
 | Field | Meaning |
 | --- | --- |
 | `↑` | Non-cached input tokens: `Σ tokens.input` |
 | `↓` | Output tokens: `Σ tokens.output` (reasoning not included) |
-| `↺` | Cache read tokens: `Σ tokens.cache.read` |
-| `%` | Cache rate: `read / (input + read + write)`, one decimal |
-| `↯` | Session-wide throughput: `Σ(output + reasoning) / Σ generation time` |
+| `↺` / `◯` | Cache read tokens: `Σ tokens.cache.read` |
+| `%` | Cache hit rate: `read / (input + read + write)`, one decimal |
+| `↯` | Session-wide throughput (tokens/s): `Σ(output + reasoning) / Σ generation time` |
 
-Icons use the theme's primary text color; numbers stay muted gray. The line hides itself when the session tree has no token data.
+Scope covers the viewed session plus every descendant session (subagents), counting `assistant` and `compaction` messages. Definitions follow [`@chenlongapps/opencode-token-usage`](https://github.com/chenlongapps/opencode-token-usage). Speeds show one decimal below 100 and integers from 100 up.
+
+## TUI
+
+One-line footer status in `prompt.footer.status`. Icons use the primary text color, numbers stay muted gray. Hides itself when the session tree has no token data.
+
+## Desktop GUI
+
+A left-aligned capsule in `composer.before`, below the quota pill row. It shows three groups: input and output with arrow icons, a hit-rate ring with cached tokens and percentage, and throughput with a gold lightning bolt. Values roll when they change (~600ms), throughput uses a live estimate from streaming deltas while generating, and the capsule animates in on first data. Hidden when there is no session or no token data.
 
 ## Install
 
-Clone the repo anywhere, then add its **absolute path** to `plugins` in `~/.config/opencode/cli.json`:
+Add the repo's absolute path to `plugins` in `~/.config/opencode/cli.json` for the TUI:
 
 ```json
 {
@@ -27,32 +38,14 @@ Clone the repo anywhere, then add its **absolute path** to `plugins` in `~/.conf
 }
 ```
 
-Use forward slashes on Windows too, e.g. `"D:/plugins/oc-token-stat"`.
+Use forward slashes on Windows too, e.g. `"D:/plugins/oc-token-stat"`. The TUI reloads plugins automatically; run `/reload` if needed. No `npm install` required.
 
-The TUI reloads plugins automatically; run `/reload` if it doesn't. No `npm install` needed — `@opencode/plugin/tui` is resolved by the OpenCode runtime.
-
-## Statistics
-
-The definitions match [`@chenlongapps/opencode-token-usage`](https://github.com/chenlongapps/opencode-token-usage):
-
-- **Scope**: the viewed session's whole tree — the session itself plus every descendant session (subagents). Messages are de-duplicated by ID; fork copies whose IDs end in `_<number>` are excluded.
-- **Population**: `assistant` and `compaction` messages. Token fields are summed; `cache.write` counts toward the cache-rate denominator but is not displayed.
-- **TPS**: only calls with generated tokens (`output + reasoning`) and a request span of at least 100ms participate. When reasoning is fully visible the delivery window (`firstToken → streamed`) is used, otherwise the whole request (`created → streamed`). Token totals are divided by the summed spans, so it is a session-wide weighted average, not the latest step.
-- **Live TPS**: while streaming, the footer shows the live estimate from the same sampler the upstream plugin uses (100ms buckets, 2s window, ≥3 batches, ≥500ms, ≥20 tokens, EWMA 0.35, slow-stream detection; estimates expire after 2s of silence). Completed provider usage replaces the estimate through reconciliation.
-
-## Updates
-
-Data is read from the server rather than from the aggregated `SessionInfo.tokens`, so compaction passes and child sessions are included. Refresh policy mirrors the upstream plugin:
-
-- Sessions are re-read on `session.usage.recorded/updated`, `session.step.ended/failed`, `session.compaction.ended/failed`, `session.message.content.updated`, `session.revert.*`, `session.execution.*`, session tree changes, and global config/reconnect events.
-- Reads are coalesced into a fixed 80ms window, one request in flight at a time; failures retry after 3s and keep the last good numbers on screen.
-- Only changed sessions are re-read; unchanged histories are reused. Reads are paginated (`order: "asc"`, `limit: 100`) and bounded by a 30s timeout.
+For Desktop, add the same path to `plugins` in `opencode.json(c)`. The GUI part is picked up automatically via the `./gui-experimental` export; after changing files under `gui/`, use **Settings → Extensions → Plugins → oc-token-stat → Reload**.
 
 ## Notes
 
-- The footer keeps its compact single-line format: icons use the primary text color, numbers stay muted gray, the cache rate always shows one decimal, and speeds use one decimal below 100 (integers above). Live estimates are not marked with `~`.
-- Not shown: context window, steps, total, reasoning, cache write, estimated cost, TTFT, run time.
+- Data is re-read from the server on usage, compaction, step and session-tree events (80ms coalescing, one request at a time, 3s retry), so child sessions and compactions are included.
+- Not shown: context window, steps, total, reasoning, cache write, cost, TTFT, run time.
 - `core/performance.js` and `services/performance-monitor.js` are derived from the MIT-licensed upstream plugin; see [LICENSE-UPSTREAM](LICENSE-UPSTREAM).
-- Mount point: `prompt.footer.status`.
 
 [中文说明](README.zh.md)

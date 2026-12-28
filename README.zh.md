@@ -2,40 +2,36 @@
 
 [English](README.md)
 
-OpenCode TUI 状态栏插件，在输入框底部显示当前会话树的 Token 用量：
+OpenCode 插件，在 TUI 底栏和 OpenCode Desktop 中以紧凑胶囊显示当前会话树的 Token 用量。
 
 ```text
-↑16k ↓3.6k ↺138k 90.0% ↯59
+TUI:     ↑16k ↓3.6k ↺138k 90.0% ↯59
+Desktop: ↑15k ↓3.6k ◯ 135k 90.0% ↯52.0
 ```
 
-- `↑` 非缓存输入 Token：`Σ tokens.input`
-- `↓` 输出 Token：`Σ tokens.output`（不含 reasoning）
-- `↺` 缓存读取 Token：`Σ tokens.cache.read`
-- `90.0%` 缓存命中率：`read / (input + read + write)`，保留 1 位小数
-- `↯` 全会话加权生成速度：`Σ(output + reasoning) / Σ生成时长`
+## 指标
 
-图标使用主题主文字色（白），数字保持 muted 灰色。会话树没有 Token 数据时自动隐藏。
+| 字段 | 含义 |
+| --- | --- |
+| `↑` | 非缓存输入 Token：`Σ tokens.input` |
+| `↓` | 输出 Token：`Σ tokens.output`（不含 reasoning） |
+| `↺` / `◯` | 缓存读取 Token：`Σ tokens.cache.read` |
+| `%` | 缓存命中率：`read / (input + read + write)`，保留 1 位小数 |
+| `↯` | 全会话加权生成速度（tokens/s）：`Σ(output + reasoning) / Σ生成时长` |
 
-## 统计口径
+统计范围是当前会话及其所有后代会话（含 subagent），计入 `assistant` 与 `compaction` 消息。口径与 [`@chenlongapps/opencode-token-usage`](https://github.com/chenlongapps/opencode-token-usage) 一致。速度小于 100 保留 1 位小数，大于等于 100 取整。
 
-口径与 [`@chenlongapps/opencode-token-usage`](https://github.com/chenlongapps/opencode-token-usage) 一致：
+## TUI
 
-- **范围**：当前会话所在的整棵树 —— 当前会话 + 所有后代会话（含 subagent）。消息按 ID 去重，fork 复制出来的 `ID_数字` 消息剔除。
-- **参与统计的消息**：`assistant` 与 `compaction`。Token 字段直接累加；`cache.write` 计入命中率分母，但不单独显示。
-- **TPS**：只统计有生成量（`output + reasoning`）且请求跨度 ≥100ms 的 assistant 调用。reasoning 完整可见时用交付窗口（`firstToken → streamed`），reasoning 为摘要/隐藏时用整个请求（`created → streamed`）。总生成量除以总时长，所以是全会话加权平均，不是最近一步。
-- **流式 TPS**：流式过程中显示与上游插件同一套实时采样结果（100ms 采样桶、2s 窗口、≥3 批、≥500ms、≥20 token、EWMA 0.35，另有慢速流判定；2s 无数据后估算过期）。step 结束后由服务端上报的用量替换估算值。
+挂载在 `prompt.footer.status` 的单行状态。图标使用主题主文字色，数字保持 muted 灰色。会话树没有 Token 数据时自动隐藏。
 
-## 数据更新机制
+## Desktop GUI
 
-不再读取 `SessionInfo.tokens` 聚合值，而是从服务端按消息重算，因此 compaction 与子会话都计入。刷新策略与上游插件一致：
+位于 `composer.before`、配额胶囊行下方的左对齐胶囊，分三组显示：带箭头图标的输入与输出、带进度环的缓存命中数与命中率、带金色闪电的生成速度。数值变化时滚动更新（约 600ms），生成期间速度按流式增量实时估算，首次出现时淡入展开。没有会话或没有 Token 数据时隐藏。
 
-- 在 `session.usage.recorded/updated`、`session.step.ended/failed`、`session.compaction.ended/failed`、`session.message.content.updated`、`session.revert.*`、`session.execution.*`、会话树变化以及全局配置/重连事件上触发重读。
-- 刷新合并进固定的 80ms 窗口，同一时间只有一个请求在跑；失败后 3s 重试，并保留上一次成功的数据。
-- 只重读发生变更的会话，未变更的历史直接复用；消息按 `order: "asc"`、`limit: 100` 分页拉取，单次读取 30s 超时。
+## 安装
 
-## 加载
-
-把仓库克隆到任意目录，然后在 `~/.config/opencode/cli.json` 的 `plugins` 中加入该目录的**绝对路径**：
+TUI：把仓库的**绝对路径**加入 `~/.config/opencode/cli.json` 的 `plugins`：
 
 ```json
 {
@@ -44,32 +40,14 @@ OpenCode TUI 状态栏插件，在输入框底部显示当前会话树的 Token 
 }
 ```
 
-Windows 使用正斜杠，例如 `"D:/plugins/oc-token-stat"`。
+Windows 也使用正斜杠，例如 `"D:/plugins/oc-token-stat"`。TUI 会自动重载插件，未生效时执行 `/reload`；无需 `npm install`。
 
-保存后 TUI 会自动重载插件；如果没有生效，执行 `/reload`。
-
-本地 TUI 插件不需要 `npm install`，`@opencode/plugin/tui` 由 OpenCode 运行时解析。
-
-## 目录结构
-
-```text
-oc-token-stat/
-├─ package.json                    # 只导出 ./tui
-├─ tui.tsx                         # 渲染与挂载（单行 footer）
-├─ core/
-│  ├─ usage.js                     # 逐消息求和、命中率
-│  └─ performance.js               # 历史 TPS/TTFT（上游 MIT 代码）
-├─ services/
-│  ├─ source.js                    # 会话树 + 消息分页
-│  ├─ controller.js                # 事件集 + 80ms 节流 + 3s 重试
-│  └─ performance-monitor.js       # 实时流采样（上游 MIT 代码）
-├─ LICENSE-UPSTREAM                # 上游 MIT 声明
-├─ README.md / README.zh.md
-```
+Desktop：把同一路径加入 `opencode.json(c)` 的 `plugins`。GUI 部分通过 `./gui-experimental` 导出自动加载；修改 `gui/` 下的文件后，在 Desktop 中打开 **设置 → 扩展 → 插件 → oc-token-stat → 重新加载**。
 
 ## 说明
 
-- 显示格式：单行，图标为白色、数字为 muted 灰色，命中率保留 1 位小数，速度 <100 保留 1 位小数、≥100 取整；实时估算不加 `~`。
-- 不显示：上下文窗口、steps、total、reasoning、cache.write、预估费用、TTFT、运行时长。
+- 数据从服务端读取，在 usage、compaction、step 和会话树事件触发时重算（80ms 合并、同一时间只发一个请求、失败 3s 重试），包含子会话与 compaction。
+- 不显示：上下文窗口、steps、total、reasoning、cache write、费用、TTFT、运行时长。
 - `core/performance.js` 与 `services/performance-monitor.js` 来自 MIT 许可的上游插件，见 [LICENSE-UPSTREAM](LICENSE-UPSTREAM)。
-- 插件挂载点为 `prompt.footer.status`。
+
+[English](README.md)
