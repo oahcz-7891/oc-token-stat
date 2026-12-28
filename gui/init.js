@@ -459,11 +459,14 @@ function* uniqueMessages(snapshot) {
 // ---------------------------------------------------------------------------
 // Refresh controller + single presentation scheduler
 // ---------------------------------------------------------------------------
-// Post-initial states publish every 400ms. Vertical glyph roll is currently
-// disabled, so the shorter cadence keeps values fresh without waiting for a
-// long odometer animation. Mid-roll publishes still queue behind the active
-// roll and chain from its target. The first ready state still lands at once.
-const PRESENTATION_CADENCE_MS = 400
+// Post-initial states publish with a leading-edge 100ms throttle: an update
+// after an idle period lands immediately, while updates arriving inside the
+// cadence share one timer for the remaining time. Vertical glyph roll is
+// currently disabled, so the shorter cadence keeps values fresh without
+// waiting for a long odometer animation. Mid-roll publishes still queue behind
+// the active roll and chain from its target. The first ready state still lands
+// at once.
+const PRESENTATION_CADENCE_MS = 100
 
 // Consolidated by event family: 18 Server.OnEvent hooks cover
 // tree/usage/compaction/execution/step/revert/stream/tool events.
@@ -499,11 +502,13 @@ function normalizeEvent(subscribedType, raw) {
 }
 
 class UsageController {
-  constructor(source, publish, delay = 80, retryDelay = 3_000, tracker) {
+  // delay is the coalescing window after an event before a refresh starts.
+  constructor(source, publish, delay = 40, retryDelay = 3_000, tracker) {
     this.source = source; this.publish = publish; this.delay = delay; this.retryDelay = retryDelay; this.tracker = tracker
     this.initialPublished = this.request = this.pending = this.disposed = false
     this.presentationTimer = this.pendingState = this.historical = this.snapshot = this.sessionID = undefined
     this.state = { status: "loading" }; this.generation = 0; this.timer = this.retry = undefined
+    this.lastPublishedAt = 0
     this.sessions = new Set(); this.changed = new Set(); this.fullScan = true
   }
   select(sessionID) {
@@ -513,6 +518,7 @@ class UsageController {
     this.timer = this.retry = this.presentationTimer = undefined
     this.pendingState = this.snapshot = this.historical = undefined
     this.initialPublished = false; this.pending = false; this.fullScan = true
+    this.lastPublishedAt = 0
     this.sessions.clear(); this.changed.clear()
     this.sessionID = sessionID; this.state = { status: "loading" }
     if (sessionID) this.schedule(false)
@@ -540,17 +546,28 @@ class UsageController {
     const next = Object.assign({}, state, { sessionID: this.sessionID })
     if (!this.initialPublished) {
       if (next.status === "ready") this.initialPublished = true
+      this.lastPublishedAt = Date.now()
       this.publishState(next)
       return
     }
     this.pendingState = next
     if (this.presentationTimer !== undefined) return
+    const elapsed = Date.now() - this.lastPublishedAt
+    if (elapsed >= PRESENTATION_CADENCE_MS) {
+      const pending = this.pendingState
+      this.pendingState = undefined
+      this.lastPublishedAt = Date.now()
+      this.publishState(pending)
+      return
+    }
     this.presentationTimer = setTimer(() => {
       this.presentationTimer = undefined
       const pending = this.pendingState
       this.pendingState = undefined
-      if (!this.disposed && pending) this.publishState(pending)
-    }, PRESENTATION_CADENCE_MS)
+      if (this.disposed || !pending) return
+      this.lastPublishedAt = Date.now()
+      this.publishState(pending)
+    }, Math.max(0, PRESENTATION_CADENCE_MS - elapsed))
   }
   currentPerformance() {
     const live = this.tracker ? this.tracker.liveTps(this.sessions) : undefined
@@ -638,18 +655,35 @@ class UsageController {
 // ---------------------------------------------------------------------------
 module.exports = plugin.defineWindow((ctx) => {
   const Server = ctx.GetService("Server")
+  let Theme
+  try {
+    Theme = typeof ctx.GetService === "function" ? ctx.GetService("Theme") : undefined
+  } catch (error) {
+    Theme = undefined
+  }
+  const themeIsDark = () => {
+    try {
+      if (!Theme) return false
+      if (typeof Theme.IsDark === "function") return Boolean(Theme.IsDark())
+      return typeof Theme.isDark === "boolean" ? Theme.isDark : false
+    } catch (error) {
+      return false
+    }
+  }
   const changed = ctx.CreateSignal()
   const source = createHttpSource(Server)
   let state = { status: "loading" }
 
-  // JS-driven vertical odometer roll: 30 frames at 20ms (~600ms). Each
-  // publish compares the five formatted texts; changed ones roll from the
-  // previous text to the new text in capsule.js while unchanged stay static.
-  // With ROLL_ENABLED = true changed values roll; set it to false to snap
-  // straight to the new state (the roll code stays in place either way).
+  // JS-driven roll: 25 frames at 20ms (~500ms) for every change. Shape
+  // changes still push horizontal layout in the first half (~250ms) and settle
+  // on the new text in the second half. Each publish compares the five
+  // formatted texts; changed ones animate from the previous text to the new
+  // text in capsule.js while unchanged stay static. With ROLL_ENABLED = true
+  // changed values animate; set it to false to snap straight to the new state
+  // (the roll code stays in place either way).
   const ROLL_ENABLED = true
   const ROLL_INTERVAL_MS = 20
-  const ROLL_STEPS = 30
+  const ROLL_STEPS = 25
   // First appearance of the capsule in a session: fade the capsule in at its
   // final height and position, with no vertical rise or height unfolding.
   // Driven by the host frame clock (task.wait), not fixed 20ms timers.
@@ -835,7 +869,7 @@ module.exports = plugin.defineWindow((ctx) => {
   const tracker = new LiveTpsTracker((sessionID) => {
     if (controller) controller.performanceChanged(sessionID)
   })
-  controller = new UsageController(source, (next) => publish(next), 80, 3_000, tracker)
+  controller = new UsageController(source, (next) => publish(next), 40, 3_000, tracker)
 
   const listen = (type) => {
     const signal = Server.OnEvent(type, { allServers: true })
@@ -864,6 +898,13 @@ module.exports = plugin.defineWindow((ctx) => {
       }
     })
   }
+  if (Theme && Theme.Changed && typeof Theme.Changed.Connect === "function") {
+    try {
+      Theme.Changed.Connect(() => changed.Fire())
+    } catch (error) {
+      reportError(error)
+    }
+  }
   if (ctx.Disposing && typeof ctx.Disposing.Connect === "function") {
     ctx.Disposing.Connect(() => {
       cancelRoll()
@@ -886,13 +927,14 @@ module.exports = plugin.defineWindow((ctx) => {
         state = { status: "loading" }
       }
       controller.select(sessionID)
-      const version = `${sessionID || ""}:${reducedMotion ? "rm" : ""}:${changed.Version()}`
+      const isDark = themeIsDark()
+      const version = `${sessionID || ""}:${reducedMotion ? "rm" : ""}:${isDark ? "dark" : "light"}:${changed.Version()}`
       const data = state
       const activeRoll = roll
       const activeReveal = reveal
       return view.Memo("token-capsule", version, () => {
         if (!sessionID || !data || data.sessionID !== sessionID) return null
-        return tokenCapsule(data, activeRoll, activeReveal ? activeReveal.progress : undefined)
+        return tokenCapsule(data, activeRoll, activeReveal ? activeReveal.progress : undefined, isDark)
       })
     },
   })

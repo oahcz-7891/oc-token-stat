@@ -77,16 +77,31 @@ function textWidth(text) {
   return width
 }
 
-const CAPSULE_PROPS = Object.freeze({
+// Match the native Desktop composer pill: h:32, px:10, gap:8, radius:8,
+// raised shadow and surface-hover hover, with no explicit border. The fill
+// follows the theme: bg-base in light mode and layer-1 (surface-1) in dark.
+const CAPSULE_PROPS_LIGHT = Object.freeze({
   direction: "row",
   align: "center",
-  gap: 12,
+  gap: 8,
   h: 32,
-  px: 12,
+  px: 10,
+  fill: "bg-base",
+  radius: 8,
+  shadow: "raised",
+  hover: "surface-hover",
+  hoverTransition: "default",
+  hoverGroup: true,
+})
+
+const CAPSULE_PROPS_DARK = Object.freeze({
+  direction: "row",
+  align: "center",
+  gap: 8,
+  h: 32,
+  px: 10,
   fill: "surface-1",
-  border: "border-weak",
-  borderWidth: 1,
-  radius: 11,
+  radius: 8,
   shadow: "raised",
   hover: "surface-hover",
   hoverTransition: "default",
@@ -230,6 +245,19 @@ function easeInOutCubic(value) {
   return value < 0.5 ? 4 * value * value * value : 1 - Math.pow(-2 * value + 2, 3) / 2
 }
 
+function ringPercentage(rate, roll) {
+  if (!roll || !(roll.progress < 1)) return rate
+  const from = roll.from && roll.from["token-cache-rate"]
+  const to = roll.to && roll.to["token-cache-rate"]
+  if (from === undefined || to === undefined) return rate
+  const start = parseFloat(from)
+  const end = parseFloat(to)
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return rate
+  const clamp = (value) => Math.max(0, Math.min(100, value))
+  const eased = easeInOutCubic(Math.max(0, Math.min(1, roll.progress)))
+  return clamp(start) + (clamp(end) - clamp(start)) * eased
+}
+
 function animationProgress(before, after, progress) {
   const raw = Math.max(0, Math.min(1, progress))
   if (sameMetricShape(before, after)) {
@@ -258,10 +286,10 @@ function rollingMetricText(from, to, progress, direction) {
 
   const sameShape = sameMetricShape(before, after)
   if (!VERTICAL_ROLL_ENABLED) {
-    // No vertical glyph motion: same-shape values hold the old text and switch
-    // at the end of the 600ms roll; shape changes keep only the 300ms
-    // horizontal layout push and settle directly to the new value afterwards.
-    if (sameShape) return textCells(raw < 1 ? from : to)
+    // No vertical glyph motion: same-shape values show the new number as soon
+    // as it is published; shape changes keep only the first-half horizontal
+    // layout push and settle directly to the new value at LAYOUT_PHASE.
+    if (sameShape) return textCells(to)
     if (raw >= LAYOUT_PHASE) return textCells(to)
   }
 
@@ -362,7 +390,7 @@ function iconMetric(icon, text, key, roll, iconProps = {}) {
   ])
 }
 
-function tokenCapsule(data, roll, reveal) {
+function tokenCapsule(data, roll, reveal, dark = false) {
   if (!data || !data.summary) return null
   const summary = data.summary
   if (!summary.total) return null
@@ -378,14 +406,14 @@ function tokenCapsule(data, roll, reveal) {
   const rateText = `${rate.toFixed(1)}%`
   const speedText = hasSpeed ? formatSpeed(speed) : undefined
 
-  const capsule = ui.frame(CAPSULE_PROPS, [
+  const capsule = ui.frame(dark ? CAPSULE_PROPS_DARK : CAPSULE_PROPS_LIGHT, [
     group([
       iconMetric("oc-token-stat:input", inputText, "token-input", roll),
       iconMetric("oc-token-stat:output", outputText, "token-output", roll),
     ], 10),
     group([
       ui.progressCircle({
-        percentage: rate,
+        percentage: ringPercentage(rate, roll),
         size: 14,
         strokeWidth: 2.4,
         track: "border-weak",
@@ -407,30 +435,27 @@ function tokenCapsule(data, roll, reveal) {
       : []),
   ])
 
+  // The host composer dock adds mb(8); the extra 2pt here makes the gap below
+  // the capsule match the host's fixed 10pt gap above it.
+  const rootProps = { direction: "row", w: "full", justify: "start", align: "center", mb: 2 }
   if (typeof reveal === "number" && reveal < 1) {
     const progress = Math.max(0, reveal)
     // Fade only: keep the capsule at its final position and height so first
     // appearance has no vertical rise or height unfolding.
-    return ui.row(
-      { direction: "row", w: "full", justify: "start", align: "center" },
-      [
-        ui.box(
-          {
-            direction: "row",
-            w: "full",
-            justify: "start",
-            align: "center",
-            opacity: progress,
-          },
-          [capsule],
-        ),
-      ],
-    )
+    return ui.row(rootProps, [
+      ui.box(
+        {
+          direction: "row",
+          w: "full",
+          justify: "start",
+          align: "center",
+          opacity: progress,
+        },
+        [capsule],
+      ),
+    ])
   }
-  return ui.row(
-    { direction: "row", w: "full", justify: "start", align: "center" },
-    [capsule],
-  )
+  return ui.row(rootProps, [capsule])
 }
 
-module.exports = { tokenCapsule, compact, formatSpeed, displayedNumber }
+module.exports = { tokenCapsule, compact, formatSpeed, displayedNumber, ringPercentage }
