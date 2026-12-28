@@ -459,12 +459,11 @@ function* uniqueMessages(snapshot) {
 // ---------------------------------------------------------------------------
 // Refresh controller + single presentation scheduler
 // ---------------------------------------------------------------------------
-// Post-initial states publish at 1600ms while the vertical glyph roll runs
-// ~600ms (30 frames at 20ms), so regular cadence publishes normally arrive
-// well after the active roll completes. A mid-roll publish still retargets
-// smoothly by letting the active roll finish before rolling from its target
-// to the newest pending state. The first ready state still lands at once.
-const PRESENTATION_CADENCE_MS = 1_600
+// Post-initial states publish every 400ms. Vertical glyph roll is currently
+// disabled, so the shorter cadence keeps values fresh without waiting for a
+// long odometer animation. Mid-roll publishes still queue behind the active
+// roll and chain from its target. The first ready state still lands at once.
+const PRESENTATION_CADENCE_MS = 400
 
 // Consolidated by event family: 18 Server.OnEvent hooks cover
 // tree/usage/compaction/execution/step/revert/stream/tool events.
@@ -651,10 +650,9 @@ module.exports = plugin.defineWindow((ctx) => {
   const ROLL_ENABLED = true
   const ROLL_INTERVAL_MS = 20
   const ROLL_STEPS = 30
-  // First appearance of the capsule in a session: unfold the slot height while
-  // fading the capsule in, instead of mounting it abruptly and pushing the
-  // composer down in one frame. Driven by the host frame clock (task.wait), not
-  // fixed 20ms timers, so updates stay aligned to display frames.
+  // First appearance of the capsule in a session: fade the capsule in at its
+  // final height and position, with no vertical rise or height unfolding.
+  // Driven by the host frame clock (task.wait), not fixed 20ms timers.
   const REVEAL_ENABLED = true
   const REVEAL_DURATION_MS = 400
   const METRIC_KEYS = ["token-input", "token-output", "token-cache-read", "token-cache-rate", "token-speed"]

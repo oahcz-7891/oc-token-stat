@@ -20,8 +20,10 @@
 const ui = require("@opencode/ui")
 
 const ROLL_HEIGHT = 16
-const REVEAL_RISE = 4
 const LAYOUT_PHASE = 0.5
+// Temporary preview switch: keep only the horizontal layout push and disable
+// the vertical odometer roll. Set back to true to restore vertical glyph motion.
+const VERTICAL_ROLL_ENABLED = false
 const TEXT_PROPS = Object.freeze({
   size: 12,
   weight: 440,
@@ -246,9 +248,22 @@ function animationProgress(before, after, progress) {
 }
 
 function rollingMetricText(from, to, progress, direction) {
+  const raw = Math.max(0, Math.min(1, progress))
   const before = metricParts(from)
   const after = metricParts(to)
-  if (!before || !after) return rollingText(from, to, progress, direction)
+  if (!before || !after) {
+    if (!VERTICAL_ROLL_ENABLED) return textCells(raw < LAYOUT_PHASE ? from : to)
+    return rollingText(from, to, progress, direction)
+  }
+
+  const sameShape = sameMetricShape(before, after)
+  if (!VERTICAL_ROLL_ENABLED) {
+    // No vertical glyph motion: same-shape values hold the old text and switch
+    // at the end of the 600ms roll; shape changes keep only the 300ms
+    // horizontal layout push and settle directly to the new value afterwards.
+    if (sameShape) return textCells(raw < 1 ? from : to)
+    if (raw >= LAYOUT_PHASE) return textCells(to)
+  }
 
   const phases = animationProgress(before, after, progress)
   if (sameMetricShape(before, after)) {
@@ -317,7 +332,14 @@ function metricValue(key, text, roll) {
     const newWidth = textWidth(toText)
     const before = metricParts(fromText)
     const after = metricParts(toText)
-    const layoutProgress = before && after ? animationProgress(before, after, roll.progress).layout : roll.progress
+    const raw = Math.max(0, Math.min(1, roll.progress))
+    const layoutProgress = before && after
+      ? animationProgress(before, after, raw).layout
+      : !VERTICAL_ROLL_ENABLED
+        ? raw < LAYOUT_PHASE
+          ? easeInOutCubic(raw / LAYOUT_PHASE)
+          : 1
+        : raw
     contentWidth = oldWidth + (newWidth - oldWidth) * layoutProgress
     children = rollingMetricText(fromText, toText, roll.progress, direction)
   } else {
@@ -387,15 +409,10 @@ function tokenCapsule(data, roll, reveal) {
 
   if (typeof reveal === "number" && reveal < 1) {
     const progress = Math.max(0, reveal)
+    // Fade only: keep the capsule at its final position and height so first
+    // appearance has no vertical rise or height unfolding.
     return ui.row(
-      {
-        direction: "row",
-        w: "full",
-        justify: "start",
-        align: "start",
-        h: CAPSULE_PROPS.h * progress,
-        clip: true,
-      },
+      { direction: "row", w: "full", justify: "start", align: "center" },
       [
         ui.box(
           {
@@ -404,7 +421,6 @@ function tokenCapsule(data, roll, reveal) {
             justify: "start",
             align: "center",
             opacity: progress,
-            offset: { x: 0, y: REVEAL_RISE * (1 - progress) },
           },
           [capsule],
         ),
