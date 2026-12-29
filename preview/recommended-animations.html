@@ -1,0 +1,1971 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>oc-token-stat · 数字动效提案</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: #e9edf0;
+      --paper-soft: #f4f6f7;
+      --ink: #162025;
+      --muted: #5c6a6e;
+      --faint: #889396;
+      --line: rgba(22, 32, 37, .13);
+      --line-strong: rgba(22, 32, 37, .22);
+      --blue: #2457e6;
+      --blue-soft: rgba(36, 87, 230, .09);
+      --amber: #d48718;
+      --amber-soft: rgba(212, 135, 24, .11);
+      --font-sans: "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif;
+      --font-display: "Microsoft YaHei UI", "PingFang SC", "Segoe UI", system-ui, sans-serif;
+      --font-mono: "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { margin: 0; }
+    body {
+      min-height: 100vh;
+      background-color: var(--paper);
+      background-image:
+        linear-gradient(rgba(22, 32, 37, .035) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(22, 32, 37, .035) 1px, transparent 1px);
+      background-size: 32px 32px;
+      color: var(--ink);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+    }
+
+    button { font: inherit; }
+    button:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+
+    .page {
+      width: min(1180px, 100%);
+      margin: 0 auto;
+      padding: 26px 28px 42px;
+    }
+
+    .topline {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: -.01em;
+    }
+
+    .brand-mark {
+      width: 17px;
+      height: 17px;
+      border-radius: 6px;
+      border: 1.5px solid var(--ink);
+      position: relative;
+    }
+
+    .brand-mark::after {
+      content: "";
+      position: absolute;
+      inset: 4px;
+      border-radius: 50%;
+      border: 1.5px solid var(--blue);
+    }
+
+    .topline-note {
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .hero {
+      display: grid;
+      grid-template-columns: minmax(0, 1.25fr) minmax(260px, .75fr);
+      align-items: end;
+      gap: 36px;
+      padding: 42px 0 28px;
+    }
+
+    h1 {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: clamp(40px, 6.4vw, 72px);
+      font-weight: 700;
+      line-height: 1.04;
+      letter-spacing: -.055em;
+    }
+
+    .hero-copy {
+      max-width: 37ch;
+      justify-self: end;
+      padding-bottom: 5px;
+    }
+
+    .hero-copy p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.75;
+    }
+
+    .hero-copy code {
+      font-family: var(--font-mono);
+      font-size: .86em;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: rgba(22, 32, 37, .07);
+      color: var(--ink);
+    }
+
+    .bench {
+      display: grid;
+      grid-template-columns: minmax(0, 1.58fr) minmax(280px, .62fr);
+      gap: 16px;
+      align-items: stretch;
+    }
+
+    /* Stage */
+    .stage {
+      --stage-bg: #14171a;
+      --stage-fg: #e7eaee;
+      --stage-muted: #8f99a4;
+      --stage-line: rgba(255, 255, 255, .09);
+      --stage-line-strong: rgba(255, 255, 255, .16);
+      --stage-grid: rgba(255, 255, 255, .035);
+      --pill-bg: #202429;
+      --pill-fg: #bcc4cd;
+      --pill-border: rgba(255, 255, 255, .06);
+      --capsule-bg: #242424;
+      --capsule-hover: #2e2e2e;
+      --capsule-fg: #efefef;
+      --capsule-shadow: 0 1px 2px rgba(0, 0, 0, .42), 0 0 0 .5px rgba(0, 0, 0, .22);
+      --icon: #a9b1bb;
+      --icon-strong: #ffffff;
+      --ring-track: rgba(239, 239, 239, .16);
+      --gold: #f3c44f;
+      --input-bg: #1a1e22;
+      --input-border: rgba(255, 255, 255, .1);
+      --input-placeholder: #6f7a85;
+      --chip-bg: rgba(255, 255, 255, .055);
+      --chip-fg: #aab4be;
+      background: var(--stage-bg);
+      color: var(--stage-fg);
+      border-radius: 22px;
+      padding: 18px 18px 14px;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      box-shadow: 0 24px 60px rgba(20, 29, 34, .22), inset 0 1px 0 rgba(255, 255, 255, .06);
+      transition: background-color 220ms ease, color 220ms ease;
+    }
+
+    .stage[data-theme="light"] {
+      --stage-bg: #f6f7f8;
+      --stage-fg: #1b2329;
+      --stage-muted: #6d787f;
+      --stage-line: rgba(22, 32, 37, .1);
+      --stage-line-strong: rgba(22, 32, 37, .2);
+      --stage-grid: rgba(22, 32, 37, .035);
+      --pill-bg: #eceff2;
+      --pill-fg: #3f4a51;
+      --pill-border: rgba(22, 32, 37, .08);
+      --capsule-bg: #ffffff;
+      --capsule-hover: #f5f5f5;
+      --capsule-fg: #1d242a;
+      --capsule-shadow: 0 1px 2px rgba(20, 29, 34, .13), 0 0 0 .5px rgba(20, 29, 34, .09);
+      --icon: #6a747d;
+      --icon-strong: #1c252c;
+      --ring-track: rgba(29, 36, 42, .15);
+      --gold: #c58a12;
+      --input-bg: #ffffff;
+      --input-border: rgba(22, 32, 37, .13);
+      --input-placeholder: #929ca3;
+      --chip-bg: rgba(22, 32, 37, .055);
+      --chip-fg: #5d686f;
+      box-shadow: 0 22px 55px rgba(20, 29, 34, .13), inset 0 1px 0 rgba(255, 255, 255, .9);
+    }
+
+    .stage-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px 12px;
+      margin-bottom: 14px;
+    }
+
+    .stage-label-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .slot-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 24px;
+      padding: 0 9px;
+      border-radius: 6px;
+      border: 1px solid var(--stage-line);
+      background: var(--chip-bg);
+      color: var(--chip-fg);
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+    }
+
+    .slot-chip::before {
+      content: "";
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--blue);
+      box-shadow: 0 0 0 3px var(--blue-soft);
+    }
+
+    .mode-switch,
+    .theme-switch {
+      display: inline-flex;
+      padding: 2px;
+      border-radius: 8px;
+      border: 1px solid var(--stage-line);
+      background: var(--chip-bg);
+    }
+
+    .mode-switch button,
+    .theme-switch button {
+      height: 23px;
+      padding: 0 9px;
+      border: 0;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--stage-muted);
+      font-size: 11px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background .16s ease, color .16s ease;
+    }
+
+    .mode-switch button[aria-pressed="true"],
+    .theme-switch button[aria-pressed="true"] {
+      background: var(--stage-bg);
+      color: var(--stage-fg);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, .16);
+    }
+
+    .composer {
+      flex: 1;
+      min-height: 292px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding: 24px clamp(14px, 4vw, 42px);
+      border-radius: 16px;
+      border: 1px solid var(--stage-line);
+      background-image:
+        linear-gradient(var(--stage-grid) 1px, transparent 1px),
+        linear-gradient(90deg, var(--stage-grid) 1px, transparent 1px);
+      background-size: 20px 20px;
+      transition: border-color 220ms ease;
+    }
+
+    .composer-inner {
+      width: 100%;
+      max-width: 560px;
+      margin: 0 auto;
+    }
+
+    .native-lane {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      height: 32px;
+      flex-wrap: wrap;
+    }
+
+    .native-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 32px;
+      padding: 0 10px;
+      border-radius: 8px;
+      border: 1px solid var(--pill-border);
+      background: var(--pill-bg);
+      color: var(--pill-fg);
+      font-size: 12px;
+      font-weight: 450;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, .12);
+      white-space: nowrap;
+    }
+
+    .mini-ring {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      border: 2.4px solid var(--ring-track);
+      border-top-color: var(--icon);
+      border-right-color: var(--icon);
+      transform: rotate(28deg);
+    }
+
+    .mini-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--gold);
+    }
+
+    /* 10px above and 10px below the capsule, matching the host dock spacing. */
+    .capsule-slot {
+      height: 32px;
+      margin: 10px 0;
+      display: flex;
+      align-items: center;
+      overflow: visible;
+    }
+
+    .capsule {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      height: 32px;
+      padding: 0 10px;
+      border-radius: 8px;
+      background: var(--capsule-bg);
+      color: var(--capsule-fg);
+      box-shadow: var(--capsule-shadow);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 440;
+      line-height: 16px;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      transform-origin: left center;
+      transition:
+        background-color 160ms ease,
+        opacity var(--entrance-ms, 400ms) cubic-bezier(.22, .8, .3, 1),
+        transform var(--entrance-ms, 400ms) cubic-bezier(.22, .8, .3, 1);
+    }
+
+    .capsule:hover { background: var(--capsule-hover); }
+
+    .capsule.pre-enter {
+      opacity: 0;
+      transform: translateX(-18px);
+      transition: none !important;
+    }
+
+    .capsule.no-transition { transition: none !important; }
+
+    .capsule-group {
+      display: inline-flex;
+      align-items: center;
+      flex: none;
+    }
+
+    .g-io { gap: 10px; }
+    .g-cache { gap: 6px; }
+    .g-speed { gap: 4px; }
+
+    .metric-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex: none;
+    }
+
+    .icon {
+      width: 12px;
+      height: 12px;
+      flex: none;
+      color: var(--icon);
+      transition: color 160ms ease;
+    }
+
+    .icon.gold { color: var(--gold); transition: none; }
+
+    .ring {
+      width: 14px;
+      height: 14px;
+      flex: none;
+      color: var(--icon);
+      transition: color 160ms ease;
+    }
+
+    .capsule:hover .icon:not(.gold),
+    .capsule:hover .ring { color: var(--icon-strong); }
+
+    .ring-track { stroke: var(--ring-track); }
+
+    .ring-progress {
+      stroke: currentColor;
+      stroke-linecap: round;
+      transform: rotate(-90deg);
+      transform-origin: 8px 8px;
+    }
+
+    .metric {
+      display: inline-flex;
+      align-items: center;
+      justify-content: flex-start;
+      flex: none;
+      height: 16px;
+      padding: 0 3px;
+      box-sizing: border-box;
+      white-space: nowrap;
+    }
+
+    .metric-value {
+      display: inline-flex;
+      align-items: center;
+      height: 16px;
+      overflow: visible;
+    }
+
+    .glyph-cell {
+      position: relative;
+      display: inline-block;
+      flex: none;
+      height: 16px;
+      overflow: hidden;
+    }
+
+    .glyph {
+      display: block;
+      width: 100%;
+      height: 16px;
+      line-height: 16px;
+      text-align: center;
+      white-space: pre;
+      will-change: transform;
+    }
+
+    .glyph-cell.is-rolling .glyph {
+      position: absolute;
+      left: 0;
+      top: 0;
+    }
+
+    .input-mock {
+      margin-top: 0;
+      min-height: 74px;
+      padding: 12px 14px 10px;
+      border-radius: 14px;
+      border: 1px solid var(--input-border);
+      background: var(--input-bg);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 12px;
+      transition: background-color 220ms ease, border-color 220ms ease;
+    }
+
+    .input-placeholder {
+      color: var(--input-placeholder);
+      font-size: 12.5px;
+      line-height: 1.4;
+    }
+
+    .input-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .input-tag {
+      display: inline-flex;
+      align-items: center;
+      height: 22px;
+      padding: 0 8px;
+      border-radius: 6px;
+      background: var(--chip-bg);
+      color: var(--chip-fg);
+      font-size: 10.5px;
+      letter-spacing: .02em;
+    }
+
+    .send-dot {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      display: inline-grid;
+      place-items: center;
+      background: var(--stage-fg);
+      color: var(--stage-bg);
+      font-size: 13px;
+      line-height: 1;
+    }
+
+    .stage-foot {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 9px 14px;
+      padding: 14px 4px 2px;
+    }
+
+    .status {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      color: var(--stage-muted);
+      font-size: 11.5px;
+      line-height: 1.45;
+    }
+
+    .status-dot {
+      width: 6px;
+      height: 6px;
+      flex: none;
+      border-radius: 50%;
+      background: var(--blue);
+      box-shadow: 0 0 0 4px var(--blue-soft);
+    }
+
+    #stage-status {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .cadence {
+      display: inline-flex;
+      align-items: center;
+      height: 22px;
+      padding: 0 8px;
+      border-radius: 6px;
+      border: 1px solid var(--stage-line);
+      color: var(--stage-muted);
+      font-family: var(--font-mono);
+      font-size: 10px;
+      white-space: nowrap;
+    }
+
+    .progress {
+      grid-column: 1 / -1;
+      height: 3px;
+      border-radius: 999px;
+      background: var(--stage-line);
+      overflow: hidden;
+    }
+
+    .progress i {
+      display: block;
+      width: 0%;
+      height: 100%;
+      border-radius: inherit;
+      background: var(--blue);
+    }
+
+    /* Control rack */
+    .rack {
+      display: flex;
+      flex-direction: column;
+      padding: 20px 18px 18px;
+      border-radius: 22px;
+      border: 1px solid var(--line);
+      background: rgba(255, 255, 255, .42);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7);
+      min-width: 0;
+    }
+
+    .rack-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 0 2px 12px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .rack-head h2 {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 650;
+      letter-spacing: -.01em;
+    }
+
+    .reset {
+      border: 0;
+      padding: 2px 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 11.5px;
+      cursor: pointer;
+      text-decoration: underline;
+      text-decoration-color: rgba(92, 106, 110, .35);
+      text-underline-offset: 3px;
+    }
+
+    .reset:hover { color: var(--ink); }
+
+    .actions {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      padding: 4px 0;
+    }
+
+    .action {
+      position: relative;
+      display: grid;
+      grid-template-columns: 24px minmax(0, 1fr) auto;
+      align-items: start;
+      gap: 10px;
+      width: 100%;
+      padding: 13px 6px 13px 4px;
+      border: 0;
+      border-bottom: 1px solid var(--line);
+      border-radius: 0;
+      background: transparent;
+      color: var(--ink);
+      text-align: left;
+      cursor: pointer;
+      transition: background .16s ease, padding .16s ease;
+    }
+
+    .action:last-child { border-bottom-color: transparent; }
+
+    .action:hover {
+      background: rgba(255, 255, 255, .42);
+      padding-left: 8px;
+      padding-right: 4px;
+    }
+
+    .action.is-active {
+      background: var(--blue-soft);
+      padding-left: 8px;
+      padding-right: 4px;
+    }
+
+    .action.is-active .action-icon {
+      border-color: var(--blue);
+      background: var(--blue);
+      color: #fff;
+    }
+
+    .action-icon {
+      width: 22px;
+      height: 22px;
+      margin-top: 1px;
+      border-radius: 50%;
+      border: 1px solid var(--line-strong);
+      display: grid;
+      place-items: center;
+      color: var(--ink);
+      font-size: 8px;
+      line-height: 1;
+      transition: background .16s ease, border-color .16s ease, color .16s ease;
+    }
+
+    .action-copy {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      min-width: 0;
+    }
+
+    .action-copy strong {
+      font-size: 13px;
+      font-weight: 620;
+      letter-spacing: -.01em;
+    }
+
+    .action-copy small {
+      color: var(--muted);
+      font-size: 11px;
+      line-height: 1.45;
+    }
+
+    .action-time {
+      margin-top: 2px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .params {
+      margin-top: 4px;
+      padding-top: 13px;
+      border-top: 1px solid var(--line);
+    }
+
+    .params-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 8px;
+      padding: 0 2px;
+    }
+
+    .params-head span {
+      font-size: 11.5px;
+      font-weight: 620;
+      color: var(--ink);
+    }
+
+    .param-reset {
+      border: 0;
+      padding: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 10.5px;
+      cursor: pointer;
+      text-decoration: underline;
+      text-decoration-color: rgba(92, 106, 110, .35);
+      text-underline-offset: 3px;
+    }
+
+    .param-reset:hover { color: var(--ink); }
+
+    .param-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 7px 8px;
+    }
+
+    .param {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      min-width: 0;
+      padding: 5px 7px 5px 8px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: rgba(255, 255, 255, .34);
+      color: var(--muted);
+      font-size: 10.5px;
+      transition: border-color .15s ease, background .15s ease, box-shadow .15s ease;
+    }
+
+    .param:focus-within {
+      border-color: var(--blue);
+      background: rgba(255, 255, 255, .72);
+      box-shadow: 0 0 0 2px var(--blue-soft);
+    }
+
+    .param.is-disabled {
+      opacity: .42;
+    }
+
+    .param.is-disabled input {
+      cursor: not-allowed;
+    }
+
+    .param span {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .param input {
+      width: 38px;
+      flex: none;
+      border: 0;
+      padding: 0;
+      outline: 0;
+      background: transparent;
+      color: var(--ink);
+      text-align: right;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      -moz-appearance: textfield;
+      appearance: textfield;
+    }
+
+    .param input::-webkit-outer-spin-button,
+    .param input::-webkit-inner-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+
+    .param-unit {
+      color: var(--faint);
+      font-family: var(--font-mono);
+      font-size: 9px;
+      flex: none;
+    }
+
+    .param-note {
+      margin: 8px 2px 0;
+      color: var(--muted);
+      font-size: 10.5px;
+      line-height: 1.55;
+    }
+
+    .rack-note {
+      margin: 10px 2px 0;
+      padding-top: 13px;
+      border-top: 1px solid var(--line);
+      color: var(--muted);
+      font-size: 11px;
+      line-height: 1.65;
+    }
+
+    /* Spec rows */
+    .specs { margin-top: 42px; }
+
+    .specs-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 20px;
+      margin-bottom: 12px;
+    }
+
+    .specs-head h2 {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: clamp(22px, 3vw, 30px);
+      font-weight: 700;
+      letter-spacing: -.04em;
+    }
+
+    .specs-head p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 11.5px;
+      line-height: 1.5;
+    }
+
+    .spec-list { border-top: 1px solid var(--line-strong); }
+
+    .spec-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1.05fr) minmax(240px, .85fr) auto;
+      align-items: center;
+      gap: 24px;
+      padding: 19px 4px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .spec-title {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin: 0;
+      font-size: 14.5px;
+      font-weight: 650;
+      letter-spacing: -.01em;
+    }
+
+    .spec-title span {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 500;
+      color: var(--blue);
+      white-space: nowrap;
+    }
+
+    .spec-desc {
+      margin: 6px 0 0;
+      max-width: 52ch;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.65;
+    }
+
+    .spec-desc code {
+      font-family: var(--font-mono);
+      font-size: .86em;
+      color: var(--ink);
+      background: rgba(22, 32, 37, .06);
+      padding: 1px 4px;
+      border-radius: 3px;
+    }
+
+    .timing { min-width: 0; }
+
+    .timing-bar {
+      display: flex;
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(22, 32, 37, .11);
+      overflow: hidden;
+    }
+
+    .timing-bar i {
+      display: block;
+      height: 100%;
+      background: var(--blue);
+    }
+
+    .timing-bar i + i { background: var(--amber); }
+
+    .timing-labels {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: 7px;
+      color: var(--faint);
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      line-height: 1.4;
+    }
+
+    .try-btn {
+      height: 30px;
+      padding: 0 13px;
+      border-radius: 999px;
+      border: 1px solid var(--line-strong);
+      background: transparent;
+      color: var(--ink);
+      font-size: 11.5px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background .16s ease, color .16s ease, border-color .16s ease;
+    }
+
+    .try-btn:hover {
+      background: var(--ink);
+      border-color: var(--ink);
+      color: var(--paper-soft);
+    }
+
+    .foot {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 16px;
+      margin-top: 20px;
+      color: var(--faint);
+      font-size: 11px;
+      line-height: 1.6;
+    }
+
+    .foot code {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--muted);
+    }
+
+    @media (max-width: 900px) {
+      .hero { grid-template-columns: 1fr; gap: 18px; padding-top: 32px; }
+      .hero-copy { justify-self: start; max-width: 46ch; }
+      .bench { grid-template-columns: 1fr; }
+      .rack { order: 2; }
+      .spec-row { grid-template-columns: minmax(0, 1fr) auto; gap: 14px 20px; }
+      .timing { grid-column: 1 / -1; grid-row: 2; }
+    }
+
+    @media (max-width: 560px) {
+      .page { padding: 18px 14px 30px; }
+      .topline { align-items: flex-start; flex-direction: column; gap: 6px; }
+      .hero { padding-top: 26px; }
+      .stage { padding: 14px 12px 12px; border-radius: 18px; }
+      .composer { min-height: 250px; padding: 20px 2px; }
+      .rack { padding: 16px 12px 14px; border-radius: 18px; }
+      .specs-head { align-items: flex-start; flex-direction: column; gap: 6px; }
+      .spec-row { grid-template-columns: 1fr; }
+      .spec-row .try-btn { justify-self: start; }
+      .foot { flex-direction: column; gap: 6px; }
+      #stage-status { white-space: normal; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .capsule,
+      .stage,
+      .theme-switch button,
+      .action,
+      .action-icon,
+      .icon,
+      .ring,
+      .try-btn { transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <div class="topline">
+      <span class="brand"><span class="brand-mark" aria-hidden="true"></span>oc-token-stat</span>
+      <span class="topline-note">Desktop 胶囊 · 数字动效提案</span>
+    </div>
+
+    <header class="hero">
+      <h1>数字变化，<br>轻一点，快一点。</h1>
+      <div class="hero-copy">
+        <p>把高频刷新留给数据，把动画留给真正需要解释的变化。四种动作可以直接在下面 <code>composer.before</code> 的胶囊上试放。</p>
+      </div>
+    </header>
+
+    <section class="bench" aria-label="动效演示">
+      <div class="stage" id="stage" data-theme="dark">
+        <div class="stage-top">
+          <div class="stage-label-group">
+            <span class="slot-chip">composer.before</span>
+            <div class="mode-switch" role="group" aria-label="动效版本">
+              <button type="button" data-mode-btn="numbers" aria-pressed="true">数字动画</button>
+              <button type="button" data-mode-btn="capsule" aria-pressed="false">仅胶囊动画</button>
+            </div>
+          </div>
+          <div class="theme-switch" role="group" aria-label="胶囊主题">
+            <button type="button" data-theme-btn="dark" aria-pressed="true">深色</button>
+            <button type="button" data-theme-btn="light" aria-pressed="false">浅色</button>
+          </div>
+        </div>
+
+        <div class="composer">
+          <div class="composer-inner">
+            <div class="native-lane" aria-hidden="true">
+              <span class="native-pill"><span class="mini-dot"></span>后台任务 2</span>
+              <span class="native-pill"><span class="mini-ring"></span>上下文 62%</span>
+            </div>
+
+            <div class="capsule-slot">
+              <div class="capsule pre-enter" id="capsule" role="group" aria-label="Token 使用统计动效预览">
+                <div class="capsule-group g-io">
+                  <span class="metric-item">
+                    <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3.5M4.25 7.25 8 3.5l3.75 3.75" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    <span class="metric" data-metric="input" data-label="输入" role="img"></span>
+                  </span>
+                  <span class="metric-item">
+                    <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v9.5M4.25 8.75 8 12.5l3.75-3.75" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    <span class="metric" data-metric="output" data-label="输出" role="img"></span>
+                  </span>
+                </div>
+
+                <div class="capsule-group g-cache">
+                  <svg class="ring" viewBox="0 0 16 16" aria-hidden="true">
+                    <circle class="ring-track" cx="8" cy="8" r="5.2" fill="none" stroke-width="2.4"/>
+                    <circle class="ring-progress" id="ring-progress" cx="8" cy="8" r="5.2" fill="none" stroke-width="2.4"/>
+                  </svg>
+                  <span class="metric" data-metric="cache" data-label="缓存命中" role="img"></span>
+                  <span class="metric" data-metric="rate" data-label="缓存命中率" role="img"></span>
+                </div>
+
+                <div class="capsule-group g-speed">
+                  <svg class="icon gold" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z" fill="currentColor" stroke="currentColor" stroke-width="1" stroke-linejoin="round"/></svg>
+                  <span class="metric" data-metric="speed" data-label="速度" role="img"></span>
+                </div>
+              </div>
+            </div>
+
+            <div class="input-mock" aria-hidden="true">
+              <div class="input-placeholder">给 OpenCode 发送消息…</div>
+              <div class="input-meta">
+                <span class="input-tag">Build</span>
+                <span class="send-dot">↑</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="stage-foot">
+          <div class="status">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="stage-status" role="status">首次出现 · 淡入 + 向右轻推入 · 400ms</span>
+          </div>
+          <span class="cadence" data-label="cadence">数据节拍 100ms</span>
+          <div class="progress" aria-hidden="true"><i id="stage-progress"></i></div>
+        </div>
+      </div>
+
+      <aside class="rack" aria-label="动效控制">
+        <div class="rack-head">
+          <h2>试一试</h2>
+          <button type="button" class="reset" id="btn-reset">重置</button>
+        </div>
+
+        <div class="actions">
+          <button type="button" class="action" data-action="same">
+            <span class="action-icon" aria-hidden="true">▶</span>
+            <span class="action-copy">
+              <strong>同位数变化</strong>
+              <small>只滚动变化的数字，圆环同步缓动，不整块跳动</small>
+            </span>
+            <span class="action-time" data-time="same">300ms</span>
+          </button>
+
+          <button type="button" class="action" data-action="shape">
+            <span class="action-icon" aria-hidden="true">▶</span>
+            <span class="action-copy">
+              <strong>位数 / 宽度变化</strong>
+              <small>先水平推挤让位，再落定新数字；与其他指标互不抢拍</small>
+            </span>
+            <span class="action-time" data-time="shape">300ms</span>
+          </button>
+
+          <button type="button" class="action" data-action="burst">
+            <span class="action-icon" aria-hidden="true">▶</span>
+            <span class="action-copy">
+              <strong>高频实时值</strong>
+              <small data-burst-copy>模拟流式 TPS：新值在 300ms 内从当前画面改向最新值，不排队</small>
+            </span>
+            <span class="action-time" data-time="burst">100ms 节拍</span>
+          </button>
+
+          <button type="button" class="action" data-action="entrance">
+            <span class="action-icon" aria-hidden="true">▶</span>
+            <span class="action-copy">
+              <strong>首次入场</strong>
+              <small>淡入并从左向右轻推到位，胶囊高度和上下间距保持不动</small>
+            </span>
+            <span class="action-time" data-time="entrance">400ms</span>
+          </button>
+        </div>
+
+        <div class="params">
+          <div class="params-head">
+            <span>时序参数 · ms</span>
+            <button type="button" class="param-reset" id="btn-param-reset">恢复默认</button>
+          </div>
+          <div class="param-grid">
+            <label class="param">
+              <span>数字变化</span>
+              <input type="number" id="param-sameMs" name="sameMs" data-param="sameMs" value="300" min="0" max="10000" step="10" inputmode="numeric" aria-label="数字变化时长，毫秒">
+              <span class="param-unit">ms</span>
+            </label>
+            <label class="param">
+              <span>左右推挤</span>
+              <input type="number" id="param-pushMs" name="pushMs" data-param="pushMs" value="180" min="0" max="10000" step="10" inputmode="numeric" aria-label="左右推挤时长，毫秒">
+              <span class="param-unit">ms</span>
+            </label>
+            <label class="param">
+              <span>落定</span>
+              <input type="number" id="param-settleMs" name="settleMs" data-param="settleMs" value="120" min="0" max="10000" step="10" inputmode="numeric" aria-label="落定时长，毫秒">
+              <span class="param-unit">ms</span>
+            </label>
+            <label class="param">
+              <span>高频重定向</span>
+              <input type="number" id="param-burstMs" name="burstMs" data-param="burstMs" value="300" min="0" max="10000" step="10" inputmode="numeric" aria-label="高频重定向时长，毫秒">
+              <span class="param-unit">ms</span>
+            </label>
+            <label class="param">
+              <span>高频节拍</span>
+              <input type="number" id="param-cadenceMs" name="cadenceMs" data-param="cadenceMs" value="100" min="10" max="10000" step="10" inputmode="numeric" aria-label="高频数据节拍，毫秒">
+              <span class="param-unit">ms</span>
+            </label>
+            <label class="param">
+              <span>首次入场</span>
+              <input type="number" id="param-entranceMs" name="entranceMs" data-param="entranceMs" value="400" min="0" max="10000" step="10" inputmode="numeric" aria-label="首次入场时长，毫秒">
+              <span class="param-unit">ms</span>
+            </label>
+          </div>
+          <p class="param-note">修改数值后重新点击上方动作或下方“试放”即可查看效果。</p>
+          <p class="param-note" id="mode-note">数字动画版：数字、圆环和左右推挤按上方参数播放。</p>
+        </div>
+
+        <p class="rack-note">动画只负责解释变化，不阻塞新数据。</p>
+      </aside>
+    </section>
+
+    <section class="specs" aria-labelledby="specs-title">
+      <div class="specs-head">
+        <h2 id="specs-title">每个动作，只做一件事</h2>
+        <p>点击“试放”会在上方主舞台重新演示。</p>
+      </div>
+
+      <div class="spec-list">
+        <article class="spec-row">
+          <div>
+            <h3 class="spec-title">位内滚动 <span data-spec-time="same">300ms</span></h3>
+            <p class="spec-desc">同位数变化只让发生变化的数字上下切换，未变化的字符保持静止；命中率圆环同步用 <code>easeInOutCubic</code> 插值。</p>
+          </div>
+          <div class="timing" aria-hidden="true">
+            <div class="timing-bar"><i style="width: 100%"></i></div>
+            <div class="timing-labels"><span data-label="same-roll">数字滚动 300ms</span><span data-label="same-ring">圆环同步 300ms</span></div>
+          </div>
+          <button type="button" class="try-btn" data-trigger="same">试放</button>
+        </article>
+
+        <article class="spec-row">
+          <div>
+            <h3 class="spec-title">水平推挤 + 落定 <span data-spec-time="shape">300ms</span></h3>
+            <p class="spec-desc">位数、小数点或后缀变化时，先用约 <span data-inline="push">180ms</span> 水平推挤给新宽度让位，再用约 <span data-inline="settle">120ms</span> 落定新数字，避免突然跳位。</p>
+          </div>
+          <div class="timing" aria-hidden="true">
+            <div class="timing-bar"><i data-bar="push" style="width: 60%"></i><i data-bar="settle" style="width: 40%"></i></div>
+            <div class="timing-labels"><span data-label="push">推挤 180ms</span><span data-label="settle">落定 120ms</span></div>
+          </div>
+          <button type="button" class="try-btn" data-trigger="shape">试放</button>
+        </article>
+
+        <article class="spec-row">
+          <div>
+            <h3 class="spec-title">高频更新直接改向 <span data-spec-time="burst">300ms</span></h3>
+            <p class="spec-desc">数据每 <span data-inline="burst-cadence">100ms</span> 到达一次；新的 TPS 到来时，动画从当前视觉位置直接改向最新值，不等待上一段动画播完，因此不会积压滞后。</p>
+          </div>
+          <div class="timing" aria-hidden="true">
+            <div class="timing-bar"><i style="width: 25%"></i><i style="width: 25%"></i><i style="width: 25%"></i><i style="width: 25%"></i></div>
+            <div class="timing-labels"><span data-label="burst-cadence">每 100ms 新值</span><span data-label="burst-retarget">300ms 重定向</span></div>
+          </div>
+          <button type="button" class="try-btn" data-trigger="burst">试放</button>
+        </article>
+
+        <article class="spec-row">
+          <div>
+            <h3 class="spec-title">首次出现向右推入 <span data-spec-time="entrance">400ms</span></h3>
+            <p class="spec-desc">淡入的同时从左侧 18px 轻推到最终位置，布局槽位保持固定高度，所以胶囊不会上下跳，输入框也不会被顶动。</p>
+          </div>
+          <div class="timing" aria-hidden="true">
+            <div class="timing-bar"><i style="width: 100%"></i></div>
+            <div class="timing-labels"><span data-label="entrance">淡入 + 右移 400ms</span><span>高度不变</span></div>
+          </div>
+          <button type="button" class="try-btn" data-trigger="entrance">试放</button>
+        </article>
+      </div>
+    </section>
+
+    <footer class="foot">
+      <span>这是动效提案预览，尚未写入插件；当前插件仍使用旧版数字动画时序（见 <code>gui/init.js</code>）。</span>
+      <span id="footer-suggestion">300ms 同形 · 300ms 位数（180ms + 120ms）· 300ms 高频 / 100ms 节拍 · 400ms 入场</span>
+    </footer>
+  </main>
+
+  <script>
+    (() => {
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+      const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+      const easeOutCubic = (value) => 1 - Math.pow(1 - value, 3);
+      const easeInOutCubic = (value) =>
+        value < 0.5 ? 4 * value * value * value : 1 - Math.pow(-2 * value + 2, 3) / 2;
+
+      function glyphWidth(ch) {
+        if (!ch) return 0;
+        if (ch === "." || ch === ",") return 3.6;
+        if (ch === "%") return 10.6;
+        if (ch === "-") return 4.4;
+        if (ch === "m") return 10.0;
+        if (ch === "k") return 6.8;
+        if (ch >= "0" && ch <= "9") return 7.2;
+        return 7.0;
+      }
+
+      function textWidth(text) {
+        let width = 0;
+        for (const ch of text || "") width += glyphWidth(ch);
+        return width;
+      }
+
+      function formatSpeed(value) {
+        return value >= 100 ? String(Math.round(value)) : value.toFixed(1);
+      }
+
+      const base = {
+        input: "15k",
+        output: "3.6k",
+        cache: "135k",
+        rate: "90.0%",
+        rateNum: 90,
+        speed: "52.0",
+        speedNum: 52,
+      };
+
+      const sameSet = {
+        input: "16k",
+        output: "4.1k",
+        cache: "142k",
+        rate: "91.8%",
+        rateNum: 91.8,
+        speed: "58.6",
+        speedNum: 58.6,
+      };
+
+      const shapeSet = {
+        input: "18k",
+        output: "12.8k",
+        cache: "12.4m",
+        rate: "100.0%",
+        rateNum: 100,
+        speed: "104",
+        speedNum: 104,
+      };
+
+      const burstValues = [41.2, 48.7, 56.4, 52.1, 63.8, 60.2, 67.5, 64.9, 71.3, 68.8, 74.6, 70.1];
+
+      const capsule = document.getElementById("capsule");
+      const stage = document.getElementById("stage");
+      const statusEl = document.getElementById("stage-status");
+      const progressEl = document.getElementById("stage-progress");
+      const ringProgress = document.getElementById("ring-progress");
+      const actionButtons = [...document.querySelectorAll("[data-action]")];
+      const triggerButtons = [...document.querySelectorAll("[data-trigger]")];
+      const paramInputs = [...document.querySelectorAll("[data-param]")];
+      const modeButtons = [...document.querySelectorAll("[data-mode-btn]")];
+
+      const DEFAULT_PARAMS = Object.freeze({
+        sameMs: 300,
+        pushMs: 180,
+        settleMs: 120,
+        burstMs: 300,
+        cadenceMs: 100,
+        entranceMs: 400,
+      });
+      const params = { ...DEFAULT_PARAMS };
+      const formatMs = (value) => `${Math.round(value)}ms`;
+      const shapeDuration = () => params.pushMs + params.settleMs;
+
+      function setText(selector, text) {
+        document.querySelectorAll(selector).forEach((el) => {
+          el.textContent = text;
+        });
+      }
+
+      function updateParamDisplay() {
+        const shapeMs = shapeDuration();
+        capsule.style.setProperty("--entrance-ms", `${params.entranceMs}ms`);
+        setText('[data-time="same"], [data-spec-time="same"]', formatMs(params.sameMs));
+        setText('[data-time="shape"], [data-spec-time="shape"]', formatMs(shapeMs));
+        setText('[data-spec-time="burst"]', formatMs(params.burstMs));
+        setText('[data-time="burst"]', `${formatMs(params.cadenceMs)} 节拍`);
+        setText('[data-time="entrance"], [data-spec-time="entrance"]', formatMs(params.entranceMs));
+        setText('[data-label="cadence"]', `数据节拍 ${formatMs(params.cadenceMs)}`);
+        setText(
+          "[data-burst-copy]",
+          `模拟流式 TPS：新值在 ${formatMs(params.burstMs)} 内从当前画面改向最新值，不排队`,
+        );
+        setText('[data-label="same-roll"]', `数字滚动 ${formatMs(params.sameMs)}`);
+        setText('[data-label="same-ring"]', `圆环同步 ${formatMs(params.sameMs)}`);
+        setText('[data-label="push"]', `推挤 ${formatMs(params.pushMs)}`);
+        setText('[data-label="settle"]', `落定 ${formatMs(params.settleMs)}`);
+        setText('[data-label="burst-cadence"]', `每 ${formatMs(params.cadenceMs)} 新值`);
+        setText('[data-label="burst-retarget"]', `${formatMs(params.burstMs)} 重定向`);
+        setText('[data-label="entrance"]', `淡入 + 右移 ${formatMs(params.entranceMs)}`);
+        setText('[data-inline="push"]', formatMs(params.pushMs));
+        setText('[data-inline="settle"]', formatMs(params.settleMs));
+        setText('[data-inline="burst-cadence"]', formatMs(params.cadenceMs));
+
+        const pushBar = document.querySelector('[data-bar="push"]');
+        const settleBar = document.querySelector('[data-bar="settle"]');
+        if (pushBar && settleBar) {
+          pushBar.style.width = shapeMs > 0 ? `${(params.pushMs / shapeMs) * 100}%` : "0%";
+          settleBar.style.width = shapeMs > 0 ? `${(params.settleMs / shapeMs) * 100}%` : "0%";
+        }
+
+        const footer = document.getElementById("footer-suggestion");
+        if (footer) {
+          footer.textContent =
+            `${formatMs(params.sameMs)} 同形 · ${formatMs(shapeMs)} 位数（${formatMs(params.pushMs)} + ${formatMs(params.settleMs)}）` +
+            ` · ${formatMs(params.burstMs)} 高频 / ${formatMs(params.cadenceMs)} 节拍 · ${formatMs(params.entranceMs)} 入场`;
+        }
+      }
+
+      function syncParamsFromInputs(normalize = false) {
+        for (const input of paramInputs) {
+          const key = input.dataset.param;
+          const raw = input.value.trim();
+          if (raw === "") continue;
+          const value = Number(raw);
+          if (!Number.isFinite(value)) continue;
+          const min = Number(input.min) || 0;
+          const max = Number(input.max) || 10000;
+          params[key] = Math.round(clamp(value, min, max));
+        }
+        if (normalize) {
+          for (const input of paramInputs) input.value = String(params[input.dataset.param]);
+        }
+        updateParamDisplay();
+      }
+
+      function resetParams() {
+        Object.assign(params, DEFAULT_PARAMS);
+        for (const input of paramInputs) input.value = String(params[input.dataset.param]);
+        updateParamDisplay();
+      }
+
+      function setNumberAnimationMode(enabled) {
+        numberAnimations = enabled;
+        modeButtons.forEach((button) => {
+          button.setAttribute("aria-pressed", String(button.dataset.modeBtn === (enabled ? "numbers" : "capsule")));
+        });
+        paramInputs.forEach((input) => {
+          const affected = ["sameMs", "pushMs", "settleMs", "burstMs"].includes(input.dataset.param);
+          input.disabled = !enabled && affected;
+          const wrap = input.closest(".param");
+          if (wrap) wrap.classList.toggle("is-disabled", !enabled && affected);
+        });
+        const note = document.getElementById("mode-note");
+        if (note) {
+          note.textContent = enabled
+            ? "数字动画版：数字、圆环和左右推挤按上方参数播放。"
+            : "仅胶囊动画版：数字和圆环即时切换；只保留胶囊入场淡入/右移与 hover 过渡。";
+        }
+      }
+
+      const metricEls = {};
+      document.querySelectorAll("[data-metric]").forEach((el) => {
+        metricEls[el.dataset.metric] = el;
+      });
+
+      const RING_RADIUS = 5.2;
+      const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+      const GLYPH_HEIGHT = 16;
+
+      const active = new Map();
+      const pendingTimers = new Set();
+      let progressEntry = null;
+      let burstInterval = null;
+      let entranceRaf = null;
+      let speedAnim = null;
+      let state = { ...base };
+      let currentAction = null;
+      let numberAnimations = true;
+
+      function later(fn, ms) {
+        const id = window.setTimeout(() => {
+          pendingTimers.delete(id);
+          fn();
+        }, ms);
+        pendingTimers.add(id);
+        return id;
+      }
+
+      function clearPending() {
+        for (const id of pendingTimers) window.clearTimeout(id);
+        pendingTimers.clear();
+      }
+
+      function stopBurst() {
+        if (burstInterval !== null) {
+          window.clearInterval(burstInterval);
+          burstInterval = null;
+        }
+      }
+
+      function stopProgress() {
+        if (progressEntry) {
+          window.cancelAnimationFrame(progressEntry.raf);
+          progressEntry = null;
+        }
+        progressEl.style.width = "0%";
+      }
+
+      function stopEntranceFrame() {
+        if (entranceRaf !== null) {
+          window.cancelAnimationFrame(entranceRaf);
+          entranceRaf = null;
+        }
+      }
+
+      function stopAll() {
+        for (const entry of active.values()) window.cancelAnimationFrame(entry.raf);
+        active.clear();
+        speedAnim = null;
+      }
+
+      function runProgress(duration) {
+        stopProgress();
+        if (reducedMotion || !(duration > 0)) {
+          progressEl.style.width = "100%";
+          return;
+        }
+        const start = performance.now();
+        const entry = {};
+        const frame = (now) => {
+          if (progressEntry !== entry) return;
+          const t = clamp((now - start) / duration, 0, 1);
+          progressEl.style.width = `${(t * 100).toFixed(2)}%`;
+          if (t < 1) entry.raf = window.requestAnimationFrame(frame);
+          else progressEntry = null;
+        };
+        entry.raf = window.requestAnimationFrame(frame);
+        progressEntry = entry;
+      }
+
+      function setStatus(text) {
+        statusEl.textContent = text;
+      }
+
+      function setActiveAction(name) {
+        currentAction = name;
+        actionButtons.forEach((button) => {
+          button.classList.toggle("is-active", button.dataset.action === name);
+        });
+      }
+
+      function glyphNode(ch, extraClass = "") {
+        const span = document.createElement("span");
+        span.className = "glyph" + (extraClass ? " " + extraClass : "");
+        span.textContent = ch === " " ? "\u00a0" : ch;
+        return span;
+      }
+
+      function buildStaticValue(text) {
+        const value = document.createElement("span");
+        value.className = "metric-value";
+        value.setAttribute("aria-hidden", "true");
+        for (const ch of Array.from(text || "")) {
+          const cell = document.createElement("span");
+          cell.className = "glyph-cell";
+          cell.style.width = `${glyphWidth(ch)}px`;
+          cell.appendChild(glyphNode(ch));
+          value.appendChild(cell);
+        }
+        return value;
+      }
+
+      function setMetricWidth(metric, contentWidth) {
+        metric.style.width = `${contentWidth + 6}px`;
+      }
+
+      function renderStatic(key, text) {
+        const metric = metricEls[key];
+        if (!metric) return;
+        metric.replaceChildren(buildStaticValue(text));
+        setMetricWidth(metric, textWidth(text));
+        metric.setAttribute("aria-label", `${metric.dataset.label || key} ${text}`);
+        metric.dataset.text = text;
+      }
+
+      function renderAllStatic(set) {
+        for (const key of Object.keys(metricEls)) renderStatic(key, set[key]);
+        state = { ...set };
+        speedAnim = null;
+      }
+
+      function setRing(percentage) {
+        const p = clamp(Number(percentage) || 0, 0, 100);
+        ringProgress.style.strokeDasharray = `${RING_CIRCUMFERENCE}`;
+        ringProgress.style.strokeDashoffset = `${RING_CIRCUMFERENCE * (1 - p / 100)}`;
+      }
+
+      function animateRing(from, to, duration = params.sameMs) {
+        stopMetric("ring");
+        if (reducedMotion || from === to || !(duration > 0)) {
+          setRing(to);
+          return;
+        }
+        const start = performance.now();
+        const entry = {};
+        const frame = (now) => {
+          if (active.get("ring") !== entry) return;
+          const t = clamp((now - start) / duration, 0, 1);
+          setRing(from + (to - from) * easeInOutCubic(t));
+          if (t < 1) entry.raf = window.requestAnimationFrame(frame);
+          else active.delete("ring");
+        };
+        entry.raf = window.requestAnimationFrame(frame);
+        active.set("ring", entry);
+      }
+
+      function stopMetric(key) {
+        const entry = active.get(key);
+        if (!entry) return;
+        window.cancelAnimationFrame(entry.raf);
+        active.delete(key);
+      }
+
+      function animateSameShape(key, fromText, toText, options = {}) {
+        const metric = metricEls[key];
+        if (!metric) return;
+        const duration = options.duration ?? params.sameMs;
+        const direction = options.direction || "up";
+
+        stopMetric(key);
+        if (reducedMotion || fromText === toText || !(duration > 0)) {
+          renderStatic(key, toText);
+          if (options.onDone) options.onDone();
+          return;
+        }
+
+        const fromChars = Array.from(fromText);
+        const toChars = Array.from(toText);
+        if (fromChars.length !== toChars.length) {
+          animateLayout(key, fromText, toText, {
+            duration: options.duration ?? shapeDuration(),
+            onDone: options.onDone,
+          });
+          return;
+        }
+
+        const value = document.createElement("span");
+        value.className = "metric-value";
+        value.setAttribute("aria-hidden", "true");
+
+        const changing = [];
+        for (let i = 0; i < toChars.length; i++) {
+          const oldCh = fromChars[i] ?? "";
+          const newCh = toChars[i] ?? "";
+          const cell = document.createElement("span");
+          cell.className = "glyph-cell";
+          cell.style.width = `${glyphWidth(newCh || oldCh)}px`;
+
+          if (oldCh === newCh) {
+            cell.appendChild(glyphNode(newCh));
+          } else {
+            cell.classList.add("is-rolling");
+            const oldGlyph = glyphNode(oldCh, "old");
+            const newGlyph = glyphNode(newCh, "new");
+            const y = direction === "down" ? 1 : -1;
+            oldGlyph.style.transform = "translateY(0px)";
+            newGlyph.style.transform = `translateY(${-y * GLYPH_HEIGHT}px)`;
+            cell.append(oldGlyph, newGlyph);
+            changing.push({ oldGlyph, newGlyph, y });
+          }
+          value.appendChild(cell);
+        }
+
+        metric.replaceChildren(value);
+        setMetricWidth(metric, Math.max(textWidth(fromText), textWidth(toText)));
+        metric.setAttribute("aria-label", `${metric.dataset.label || key} ${toText}`);
+        metric.dataset.text = toText;
+
+        const start = performance.now();
+        const entry = {};
+        const frame = (now) => {
+          if (active.get(key) !== entry) return;
+          const t = clamp((now - start) / duration, 0, 1);
+          const e = easeOutCubic(t);
+          for (const item of changing) {
+            item.oldGlyph.style.transform = `translateY(${item.y * GLYPH_HEIGHT * e}px)`;
+            item.newGlyph.style.transform = `translateY(${-item.y * GLYPH_HEIGHT * (1 - e)}px)`;
+          }
+          if (t < 1) {
+            entry.raf = window.requestAnimationFrame(frame);
+          } else {
+            active.delete(key);
+            renderStatic(key, toText);
+            if (options.onDone) options.onDone();
+          }
+        };
+        entry.raf = window.requestAnimationFrame(frame);
+        active.set(key, entry);
+      }
+
+      function animateLayout(key, fromText, toText, options = {}) {
+        const metric = metricEls[key];
+        if (!metric) return;
+        const fallbackShape = shapeDuration();
+        const duration = options.duration ?? fallbackShape;
+        const defaultRatio = fallbackShape > 0 ? params.pushMs / fallbackShape : 1;
+        const layoutRatio = clamp(options.layoutRatio ?? defaultRatio, 0, 1);
+
+        stopMetric(key);
+        if (reducedMotion || fromText === toText || !(duration > 0)) {
+          renderStatic(key, toText);
+          if (options.onDone) options.onDone();
+          return;
+        }
+
+        const oldWidth = textWidth(fromText);
+        const newWidth = textWidth(toText);
+        const grows = newWidth >= oldWidth;
+        const layoutDuration = duration * layoutRatio;
+        const enterDuration = duration - layoutDuration;
+        let swapped = false;
+        let swapTime = 0;
+
+        if (grows) {
+          metric.replaceChildren(buildStaticValue(fromText));
+        } else {
+          metric.replaceChildren(buildStaticValue(toText));
+        }
+        setMetricWidth(metric, oldWidth);
+        metric.setAttribute("aria-label", `${metric.dataset.label || key} ${toText}`);
+        metric.dataset.text = toText;
+
+        const start = performance.now();
+        const entry = {};
+        const frame = (now) => {
+          if (active.get(key) !== entry) return;
+          const elapsed = now - start;
+          const t = clamp(elapsed / duration, 0, 1);
+          const layoutT = layoutDuration > 0 ? clamp(elapsed / layoutDuration, 0, 1) : 1;
+          setMetricWidth(metric, oldWidth + (newWidth - oldWidth) * easeInOutCubic(layoutT));
+
+          if (grows) {
+            if (!swapped && elapsed >= layoutDuration) {
+              swapped = true;
+              swapTime = now;
+              metric.replaceChildren(buildStaticValue(toText));
+            }
+            if (swapped) {
+              const value = metric.querySelector(".metric-value");
+              if (value) {
+                if (enterDuration > 0) {
+                  const enter = easeOutCubic(clamp((now - swapTime) / enterDuration, 0, 1));
+                  value.style.opacity = String(enter);
+                  value.style.transform = `translateY(${(1 - enter) * 4}px)`;
+                } else {
+                  value.style.opacity = "1";
+                  value.style.transform = "translateY(0px)";
+                }
+              }
+            }
+          }
+
+          if (t < 1) {
+            entry.raf = window.requestAnimationFrame(frame);
+          } else {
+            active.delete(key);
+            renderStatic(key, toText);
+            if (options.onDone) options.onDone();
+          }
+        };
+        entry.raf = window.requestAnimationFrame(frame);
+        active.set(key, entry);
+      }
+
+      function currentSpeedAt(now) {
+        if (!speedAnim) return state.speedNum;
+        const t = clamp((now - speedAnim.start) / speedAnim.duration, 0, 1);
+        return speedAnim.from + (speedAnim.to - speedAnim.from) * easeOutCubic(t);
+      }
+
+      function animateSpeedTo(next, duration = params.burstMs) {
+        const now = performance.now();
+        const current = currentSpeedAt(now);
+        const fromText = formatSpeed(current);
+        const toText = formatSpeed(next);
+        speedAnim = { from: current, to: next, start: now, duration };
+        animateSameShape("speed", fromText, toText, {
+          duration,
+          direction: next >= current ? "up" : "down",
+        });
+        state.speed = toText;
+        state.speedNum = next;
+      }
+
+      function showCapsuleImmediately() {
+        capsule.classList.add("no-transition");
+        capsule.classList.remove("pre-enter");
+        void capsule.offsetWidth;
+        capsule.classList.remove("no-transition");
+      }
+
+      function setStateInstant(set) {
+        renderAllStatic(set);
+        setRing(set.rateNum);
+      }
+
+      function prepare() {
+        clearPending();
+        stopEntranceFrame();
+        stopBurst();
+        stopAll();
+        stopProgress();
+        showCapsuleImmediately();
+        setStateInstant(base);
+      }
+
+      function playSame() {
+        prepare();
+        setActiveAction("same");
+        if (!numberAnimations) {
+          setStateInstant(sameSet);
+          runProgress(0);
+          setStatus("仅胶囊动画版 · 同位数数字即时更新，无数字动画");
+          return;
+        }
+        const duration = params.sameMs;
+        setStatus(`同位数变化 · 只滚动变化的数字，圆环同步 · ${formatMs(duration)}`);
+        runProgress(duration);
+        for (const key of ["input", "output", "cache", "rate", "speed"]) {
+          animateSameShape(key, base[key], sameSet[key], { duration, direction: "up" });
+        }
+        animateRing(base.rateNum, sameSet.rateNum, duration);
+      }
+
+      function playShape() {
+        prepare();
+        setActiveAction("shape");
+        if (!numberAnimations) {
+          setStateInstant(shapeSet);
+          runProgress(0);
+          setStatus("仅胶囊动画版 · 位数 / 宽度即时更新，无推挤动画");
+          return;
+        }
+        const pushMs = params.pushMs;
+        const settleMs = params.settleMs;
+        const duration = pushMs + settleMs;
+        const ratio = duration > 0 ? pushMs / duration : 1;
+        setStatus(`位数 / 宽度变化 · 先推挤 ${formatMs(pushMs)}，再落定 ${formatMs(settleMs)} · 总 ${formatMs(duration)}`);
+        runProgress(duration);
+        animateSameShape("input", base.input, shapeSet.input, { duration, direction: "up" });
+        for (const key of ["output", "cache", "rate", "speed"]) {
+          animateLayout(key, base[key], shapeSet[key], { duration, layoutRatio: ratio });
+        }
+        animateRing(base.rateNum, shapeSet.rateNum, duration);
+      }
+
+      function playBurst() {
+        prepare();
+        setActiveAction("burst");
+        const stepMs = Math.max(10, params.cadenceMs);
+        const duration = params.burstMs;
+
+        if (!numberAnimations) {
+          setStatus(`高频实时值 · 仅胶囊动画版，每 ${formatMs(stepMs)} 即时更新数字`);
+          const total = (burstValues.length - 1) * stepMs;
+          runProgress(total);
+          const applyInstant = (value) => {
+            const text = formatSpeed(value);
+            state.speed = text;
+            state.speedNum = value;
+            speedAnim = null;
+            renderStatic("speed", text);
+          };
+          let index = 1;
+          applyInstant(burstValues[0]);
+          const finishInstant = () => {
+            stopBurst();
+            later(() => {
+              if (currentAction !== "burst") return;
+              setStatus(`高频结束 · 已即时落到最新值 ${formatSpeed(burstValues[burstValues.length - 1])}`);
+            }, 40);
+          };
+          if (burstValues.length <= 1) {
+            finishInstant();
+            return;
+          }
+          burstInterval = window.setInterval(() => {
+            if (index >= burstValues.length) {
+              finishInstant();
+              return;
+            }
+            applyInstant(burstValues[index]);
+            const isLast = index === burstValues.length - 1;
+            index += 1;
+            if (isLast) finishInstant();
+          }, stepMs);
+          return;
+        }
+
+        setStatus(`高频实时值 · 每 ${formatMs(stepMs)} 新值，${formatMs(duration)} 内改向最新值 · 不排队`);
+        const total = (burstValues.length - 1) * stepMs + duration;
+        runProgress(total);
+
+        let index = 1;
+        animateSpeedTo(burstValues[0], duration);
+        const finishSmooth = () => {
+          stopBurst();
+          later(() => {
+            if (currentAction !== "burst") return;
+            setStatus(`高频结束 · 已平滑落到最新值 ${formatSpeed(burstValues[burstValues.length - 1])}`);
+          }, duration + 30);
+        };
+        if (burstValues.length <= 1) {
+          finishSmooth();
+          return;
+        }
+        burstInterval = window.setInterval(() => {
+          if (index >= burstValues.length) {
+            finishSmooth();
+            return;
+          }
+          animateSpeedTo(burstValues[index], duration);
+          const isLast = index === burstValues.length - 1;
+          index += 1;
+          if (isLast) finishSmooth();
+        }, stepMs);
+      }
+
+      function playEntrance() {
+        prepare();
+        setActiveAction("entrance");
+        const duration = params.entranceMs;
+        const suffix = numberAnimations ? "" : " · 仅胶囊动画";
+        setStatus(`首次出现 · 淡入 + 向右轻推入 · ${formatMs(duration)}${suffix}`);
+        capsule.style.setProperty("--entrance-ms", `${duration}ms`);
+        capsule.classList.add("pre-enter");
+        void capsule.offsetWidth;
+        entranceRaf = window.requestAnimationFrame(() => {
+          entranceRaf = null;
+          capsule.classList.remove("pre-enter");
+          runProgress(duration);
+        });
+      }
+
+      function resetAll() {
+        prepare();
+        setActiveAction(null);
+        setStatus("已重置 · 基础状态");
+      }
+
+      function playAction(name) {
+        if (name === "same") playSame();
+        else if (name === "shape") playShape();
+        else if (name === "burst") playBurst();
+        else if (name === "entrance") playEntrance();
+      }
+
+      actionButtons.forEach((button) => {
+        button.addEventListener("click", () => playAction(button.dataset.action));
+      });
+
+      triggerButtons.forEach((button) => {
+        button.addEventListener("click", () => {
+          playAction(button.dataset.trigger);
+          const top = stage.getBoundingClientRect().top + window.scrollY - 18;
+          window.scrollTo({ top, behavior: reducedMotion ? "auto" : "smooth" });
+        });
+      });
+
+      document.getElementById("btn-reset").addEventListener("click", resetAll);
+
+      paramInputs.forEach((input) => {
+        input.addEventListener("input", () => syncParamsFromInputs(false));
+        input.addEventListener("change", () => syncParamsFromInputs(true));
+      });
+
+      document.getElementById("btn-param-reset").addEventListener("click", resetParams);
+
+      modeButtons.forEach((button) => {
+        button.addEventListener("click", () => {
+          const enabled = button.dataset.modeBtn === "numbers";
+          if (enabled === numberAnimations) return;
+          setNumberAnimationMode(enabled);
+          if (enabled) {
+            prepare();
+            setActiveAction(null);
+            setStatus("数字动画版 · 数字、圆环与左右推挤按参数播放");
+          } else {
+            playEntrance();
+          }
+        });
+      });
+
+      document.querySelectorAll("[data-theme-btn]").forEach((button) => {
+        button.addEventListener("click", () => {
+          const theme = button.dataset.themeBtn;
+          stage.dataset.theme = theme;
+          document.querySelectorAll("[data-theme-btn]").forEach((item) => {
+            item.setAttribute("aria-pressed", String(item === button));
+          });
+        });
+      });
+
+      // Initial static state; the capsule starts with .pre-enter in the markup
+      // so the first paint can slide in once the script is ready.
+      syncParamsFromInputs(true);
+      setNumberAnimationMode(true);
+      setStateInstant(base);
+
+      entranceRaf = window.requestAnimationFrame(() => {
+        entranceRaf = null;
+        if (reducedMotion) {
+          capsule.classList.remove("pre-enter");
+          setActiveAction(null);
+          setStatus("已就绪 · 减少动态效果模式");
+          return;
+        }
+        capsule.classList.remove("pre-enter");
+        setActiveAction("entrance");
+        setStatus(`首次出现 · 淡入 + 向右轻推入 · ${formatMs(params.entranceMs)}`);
+        runProgress(params.entranceMs);
+      });
+    })();
+  </script>
+</body>
+</html>
