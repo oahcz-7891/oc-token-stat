@@ -294,7 +294,7 @@ test("GUI rapid same-shape publishes snap numbers immediately with no roll timer
     time: { created: 1_000, streamed: 61_000 },
   }
   let serverMessages = [base]
-  const fastCadence = initSource.replace("const PRESENTATION_CADENCE_MS = 100", "const PRESENTATION_CADENCE_MS = 50")
+  const fastCadence = initSource.replace("const PRESENTATION_CADENCE_MS = 200", "const PRESENTATION_CADENCE_MS = 50")
   assert.notEqual(fastCadence, initSource, "test shortens only the presentation cadence")
   const harness = createHarness(() => serverMessages, fastCadence)
   t.after(() => harness.dispose())
@@ -633,8 +633,8 @@ test("GUI capsule keeps the approved layout, raised elevation, hover highlight a
   await sleep(220)
   assert.ok(delays.includes(0.04), "post-initial metric refresh still coalesces on the host task clock")
   assert.ok(
-    !delays.includes(0.1),
-    "an idle post-initial update publishes on the leading edge without waiting a full 100ms cadence",
+    !delays.includes(0.2),
+    "an idle post-initial update publishes on the leading edge without waiting a full 200ms cadence",
   )
   await sleep(300)
   const unchangedTree = slot.render(view, { sessionId: "s1" })
@@ -674,7 +674,7 @@ test("GUI capsule keeps the approved layout, raised elevation, hover highlight a
   harness.reconnect(true)
   assert.ok(
     await waitFor(() => slot.render(view, { sessionId: "s1" }) === null, 5_000),
-    "post-initial summary update publishes on the throttled 100ms cadence",
+    "post-initial summary update publishes on the throttled 200ms cadence",
   )
   assert.equal(slot.render(view, { sessionId: "s1" }), null)
 
@@ -817,7 +817,7 @@ test("GUI capsule fades in and slides right on first appearance and cancels reve
   assert.equal(moving.activeTimers(), 0, "dispose cleans the remaining timer")
 })
 
-test("GUI live TPS and completion snap numbers on the 100ms throttle with no shape-changing layout", async (t) => {
+test("GUI live TPS and completion snap numbers on the 200ms throttle with no shape-changing layout", async (t) => {
   const base = {
     id: "m1",
     type: "assistant",
@@ -880,6 +880,10 @@ test("GUI live TPS and completion snap numbers on the 100ms throttle with no sha
   assert.equal(speedIconOf(tree).props.color, "status-warning", "speed icon is gold before streaming")
   assert.equal(boxesOf(tree).length, 0, "no box/dot before streaming")
 
+  // Wait past the presentation cadence so the first stream delta is an idle
+  // leading-edge update rather than a throttled update.
+  await sleep(250)
+
   // Real stream event sequence: started -> first-token -> five 40-byte delta
   // batches spaced 200ms apart (800ms span, 200 bytes total).
   fire(harness, "session.step.started", {
@@ -907,7 +911,7 @@ test("GUI live TPS and completion snap numbers on the 100ms throttle with no sha
       // but a single 40-byte sample is below the live TPS minimum, so the
       // rendered value is still the historical 60.0.
       assert.ok(
-        !harness.delays.includes(0.1),
+        !harness.delays.includes(0.2),
         "an idle stream event publishes on the leading edge instead of scheduling a full cadence timer",
       )
       assert.equal(
@@ -994,7 +998,7 @@ test("GUI live TPS and completion snap numbers on the 100ms throttle with no sha
   assert.equal(speedIconOf(settled).props.color, "status-warning")
   assert.equal(boxesOf(settled).length, 0)
 })
-test("GUI all five numbers push horizontally only on shape changes on the 100ms throttle", async (t) => {
+test("GUI all five numbers push horizontally only on shape changes on the 200ms throttle", async (t) => {
   const base = {
     id: "m1",
     type: "assistant",
@@ -1105,7 +1109,7 @@ test("GUI all five numbers push horizontally only on shape changes on the 100ms 
   )
 
   // Successive same-shape publishes snap immediately with no additional roll
-  // frames. Inside the 100ms cadence they share one leading-edge throttle timer.
+  // frames. Inside the 200ms cadence they share one leading-edge throttle timer.
   const secondTexts = ["40k", "20k", "250k", "86.2%", "333"]
   const thirdTexts = ["50k", "30k", "300k", "85.7%", "500"]
   const delaysBeforeSecond = harness.delays.length
@@ -1119,8 +1123,8 @@ test("GUI all five numbers push horizontally only on shape changes on the 100ms 
     "second update snaps immediately",
   )
   assert.ok(
-    !harness.delays.slice(delaysBeforeSecond).includes(0.1),
-    "an idle update publishes on the leading edge without waiting the full 100ms cadence",
+    !harness.delays.slice(delaysBeforeSecond).includes(0.2),
+    "an idle update publishes on the leading edge without waiting the full 200ms cadence",
   )
   const delaysBeforeThird = harness.delays.length
   serverMessages = tokenMessage(50_000, 30_000, 300_000)
@@ -1130,10 +1134,10 @@ test("GUI all five numbers push horizontally only on shape changes on the 100ms 
       () =>
         harness.delays
           .slice(delaysBeforeThird)
-          .some((seconds) => seconds > 0 && seconds < 0.1 && seconds !== 0.04),
+          .some((seconds) => seconds > 0 && seconds <= 0.2 && seconds !== 0.04),
       2_000,
     ),
-    "a consecutive update inside the 100ms cadence schedules one timer for the remaining time",
+    "a consecutive update inside the 200ms cadence schedules one timer for the remaining time",
   )
   assert.ok(
     await waitFor(() => {

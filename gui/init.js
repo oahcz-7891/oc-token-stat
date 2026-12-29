@@ -459,12 +459,12 @@ function* uniqueMessages(snapshot) {
 // ---------------------------------------------------------------------------
 // Refresh controller + single presentation scheduler
 // ---------------------------------------------------------------------------
-// Post-initial states publish with a leading-edge 100ms throttle: an update
+// Post-initial states publish with a leading-edge 200ms throttle: an update
 // after an idle period lands immediately, while updates arriving inside the
 // cadence share one timer for the remaining time. Mid-roll publishes still
 // queue behind the active layout roll and chain from its target. The first
 // ready state still lands at once.
-const PRESENTATION_CADENCE_MS = 100
+const PRESENTATION_CADENCE_MS = 200
 
 // Consolidated by event family: 18 Server.OnEvent hooks cover
 // tree/usage/compaction/execution/step/revert/stream/tool events.
