@@ -6,15 +6,16 @@
 //   2. hit-rate ring + cache-hit token count + percentage
 //   3. solid rounded lightning bolt + session throughput
 //
-// Numbers roll vertically: init.js drives per-frame progress. Static and
-// animated values share the same explicit glyph-cell model, so settling never
-// swaps font-measured text for approximate column widths. Same-width values
-// use one fixed-width clipped block with no horizontal movement. Digit-count
-// changes use place-aware columns whose widths tween with the same progress:
-// integer parts align right, while fractional digits and suffixes stay separate.
-// Added/removed digits therefore push content without start/end layout jumps,
-// and each metric reserves safety gutters so wider real glyphs cannot cover the
-// neighbouring metric.
+// Numbers transition horizontally: init.js drives per-frame progress. Static
+// and animated values share the same explicit glyph-cell model, so settling
+// never swaps font-measured text for approximate column widths. Same-shape
+// values switch immediately. Digit-count changes use place-aware columns whose
+// widths tween with the shared layout progress: integer parts align right,
+// while fractional digits and suffixes stay separate. Changed places crossfade
+// in place and added leading digits fade/slide in as their slot opens, so
+// nothing waits below a clip window or jumps vertically into place. Each metric
+// reserves safety gutters so wider real glyphs cannot cover the neighbouring
+// metric.
 // The capsule keeps the native raised elevation and composer-pill hover style;
 // the lightning stays on the semantic warning tone.
 const ui = require("@opencode/ui")
@@ -22,12 +23,13 @@ const ui = require("@opencode/ui")
 const ROLL_HEIGHT = 16
 const TIMING = Object.freeze({
   layoutPushMs: 200,
-  layoutSettleMs: 500,
+  layoutSettleMs: 0,
 })
 const LAYOUT_PHASE = TIMING.layoutPushMs / (TIMING.layoutPushMs + TIMING.layoutSettleMs)
 // Keep only the horizontal layout push and disable the vertical odometer roll.
 // Set back to true to restore vertical glyph motion.
 const VERTICAL_ROLL_ENABLED = false
+const HORIZONTAL_REVEAL_SHIFT = 3
 const REVEAL_SLIDE_PX = 18
 const TEXT_PROPS = Object.freeze({
   size: 12,
@@ -134,17 +136,51 @@ function textCells(text) {
   return Array.from(text || "", glyphCell)
 }
 
-function glyphLayer(char, y) {
+function glyphLayer(char, y, x = 0, opacity = 1) {
   return ui.box(
     {
       pin: { left: 0, top: 0 },
-      offset: { x: 0, y },
+      offset: { x, y },
+      opacity,
       w: glyphWidth(char),
       h: ROLL_HEIGHT,
       align: "center",
       justify: "center",
     },
     [ui.text(char, TEXT_PROPS)],
+  )
+}
+
+// Horizontal-only digit transition used when the vertical roll is disabled.
+// The slot width still follows the shared layout progress, while glyphs stay
+// on the text baseline: changed places crossfade in place, and added leading
+// digits fade/slide in from the left as their slot opens instead of waiting
+// below the clip window for a one-frame jump into place.
+function horizontalColumn(oldChar, newChar, progress) {
+  const oldWidth = glyphWidth(oldChar)
+  const newWidth = glyphWidth(newChar)
+  const width = oldWidth + (newWidth - oldWidth) * progress
+  const alpha = Math.max(0, Math.min(1, progress))
+  const children = []
+  if (oldChar && newChar) {
+    if (alpha < 1) children.push(glyphLayer(oldChar, 0, (width - oldWidth) / 2, 1 - alpha))
+    if (alpha > 0) children.push(glyphLayer(newChar, 0, (width - newWidth) / 2, alpha))
+  } else if (oldChar) {
+    if (alpha < 1) children.push(glyphLayer(oldChar, 0, (width - oldWidth) / 2, 1 - alpha))
+  } else if (newChar) {
+    if (alpha > 0) {
+      children.push(glyphLayer(newChar, 0, (width - newWidth) / 2 - HORIZONTAL_REVEAL_SHIFT * (1 - alpha), alpha))
+    }
+  }
+  return ui.box(
+    {
+      w: width,
+      h: ROLL_HEIGHT,
+      clip: true,
+      direction: "row",
+      align: "center",
+    },
+    children,
   )
 }
 
@@ -285,14 +321,16 @@ function animationProgress(before, after, progress) {
     const eased = easeInOutCubic(raw)
     return { layout: eased, glyph: eased }
   }
-  // Horizontal layout and vertical glyph roll are equal halves with their own
-  // ease-in-out curves, so each segment starts and ends at zero velocity.
+  // Horizontal layout and vertical glyph roll use their own ease-in-out
+  // curves, so each segment starts and ends at zero velocity. With
+  // layoutSettleMs = 0 the layout phase spans the whole roll.
   if (raw < LAYOUT_PHASE) {
     return { layout: easeInOutCubic(raw / LAYOUT_PHASE), glyph: 0 }
   }
+  const settle = 1 - LAYOUT_PHASE
   return {
     layout: 1,
-    glyph: easeInOutCubic((raw - LAYOUT_PHASE) / (1 - LAYOUT_PHASE)),
+    glyph: settle > 0 ? easeInOutCubic((raw - LAYOUT_PHASE) / settle) : 1,
   }
 }
 
@@ -308,8 +346,8 @@ function rollingMetricText(from, to, progress, direction) {
   const sameShape = sameMetricShape(before, after)
   if (!VERTICAL_ROLL_ENABLED) {
     // No vertical glyph motion: same-shape values show the new number as soon
-    // as it is published; shape changes keep only the first-half horizontal
-    // layout push and settle directly to the new value at LAYOUT_PHASE.
+    // as it is published; shape changes run one horizontal push to completion
+    // and settle directly to the exact static value.
     if (sameShape) return textCells(to)
     if (raw >= LAYOUT_PHASE) return textCells(to)
   }
@@ -325,8 +363,10 @@ function rollingMetricText(from, to, progress, direction) {
   const push = (oldChar, newChar, vertical = true) => {
     if (oldChar === newChar) {
       if (oldChar) columns.push(glyphCell(oldChar))
-    } else {
+    } else if (VERTICAL_ROLL_ENABLED) {
       columns.push(rollingColumn(oldChar, newChar, phases.glyph, direction, vertical, phases.layout))
+    } else {
+      columns.push(horizontalColumn(oldChar, newChar, phases.layout))
     }
   }
 

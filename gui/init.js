@@ -673,18 +673,18 @@ module.exports = plugin.defineWindow((ctx) => {
   let state = { status: "loading" }
 
   // Only shape-changing updates animate: the numbers push horizontally for
-  // 200ms and then hold a 500ms settle window (700ms total, 35 frames at
-  // 20ms). Same-shape updates snap immediately and the ring stays static.
+  // 200ms (10 frames at 20ms) with added digits fading/sliding in as their
+  // slot opens. Same-shape updates snap immediately and the ring stays static.
   // ROLL_ENABLED = false disables the horizontal push as well.
   const ROLL_ENABLED = true
   const ROLL_INTERVAL_MS = 20
   const LAYOUT_ROLL_MS = TIMING.layoutPushMs + TIMING.layoutSettleMs
   const LAYOUT_ROLL_STEPS = Math.max(1, Math.round(LAYOUT_ROLL_MS / ROLL_INTERVAL_MS))
   // First appearance of the capsule in a session: fade in while sliding right
-  // from 18px left over 2s, keeping final height and block size fixed. Driven
+  // from 18px left over 1s, keeping final height and block size fixed. Driven
   // by the host frame clock (task.wait), not fixed timers.
   const REVEAL_ENABLED = true
-  const REVEAL_DURATION_MS = 2000
+  const REVEAL_DURATION_MS = 1000
   const METRIC_KEYS = ["token-input", "token-output", "token-cache-read", "token-cache-rate", "token-speed"]
   let roll = null
   let rollTimer
